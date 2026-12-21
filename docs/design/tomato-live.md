@@ -109,7 +109,7 @@ flowchart LR
 | Fastify API (**layered modules**: `src/router/routes` → `src/router/services` → `src/router/core` → `src/storage_impl` → `src/drizzle_models`) | The fixed HTTP contract; ~6 orders/s and 400 pings/s. Routes never touch storage, core never touches `request`/`reply` or a row type. |
 | **Composition root** (`buildAppState` in `src/router/routes/app.ts`) | One `AppState` object `{conf, store, redis, queue, log, jwt, locations, relay, hub, llm}`; functions declare the slice they need with `Pick<AppState, …>`; no module-level singletons, so tests and the two roles build the same graph. |
 | Postgres | Source of truth for ~70 writes/s; holds the two assignment invariants as constraints. |
-| Redis GEO + last-seen ZSET | 400 pings/s without a SQL write; radius search for dispatch; offline detection at read time. |
+| Redis GEO + last-seen ZSET | 400 pings/s without a SQL write; radius search for dispatch; offline detection at read time. The offline sweep reads and removes stale riders in one Lua script, so a rider who pings mid-sweep is never removed. A search that fills its sample is repeated with a larger one before the radius grows, so busy or stale riders cannot hide online ones behind them. |
 | **Transactional outbox** + relay | "No state change is lost between the database and the queue or stream." |
 | BullMQ queue, **competing consumers** | Async dispatch off the request path; `DISPATCH_CONCURRENCY` (20) workers per process pull from one queue; job id per order dedupes. |
 | Dispatch core (`src/router/core/dispatch.ts`) | One offer at a time to the best-ranked rider; batching and surge. |

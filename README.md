@@ -405,10 +405,14 @@ curl -s -X POST http://localhost:8080/api/payments/webhook \
 All rider routes require the token's `sub` to equal `:id` with role `rider`, or
 role `admin`; otherwise 403 `FORBIDDEN`.
 
-`POST /api/riders/:id/location` `{"lat": -90..90, "lng": -180..180}` → 200
+`POST /api/riders/:id/location` `{"lat": -85.05112878..85.05112878, "lng": -180..180}` → 200
 `{"ok": true, "online": true, "ts": "<ISO 8601 time of the ping>"}`. Only location pings keep a rider online;
 a rider with no ping for `RIDER_OFFLINE_AFTER_MS` is offline and receives no
-offers. Errors: 400 `VALIDATION_ERROR`.
+offers. The body may also be sent as `{"latitude", "longitude"}` (or `lon`), or wrapped as
+`{"location": {…}}`. Errors: 400 `VALIDATION_ERROR`.
+
+Latitude is limited to ±85.05112878 everywhere a coordinate is accepted (pings, `dropoff`, registration, surge,
+eval `near`), because that is the range the location index can hold. A value outside it is 400.
 
 `GET /api/riders/:id` → 200
 `{"id", "capacity", "active_orders", "pending_offers", "online", "location", "last_seen_at"}`.
@@ -500,7 +504,8 @@ it, else 401 `UNAUTHENTICATED`. 30 requests per minute.
 ```
 
 All fields optional: counts 0..1000 (default 0), `near` default
-`{12.9716, 77.5946}`, `rider_capacity` 1..10 (default 2). → **200** with exactly:
+`{12.9716, 77.5946}` (`lat` within ±85 so every actor placed around it is inside the
+latitude limit), `rider_capacity` 1..10 (default 2). → **200** with exactly:
 
 ```json
 {"riders": [{"id": "…", "token": "…", "capacity": 2}],
@@ -556,7 +561,7 @@ npm run typecheck
 npm test
 ```
 
-12 files, 71 tests. They are integration tests: vitest runs them one file at a
+12 files, 74 tests. They are integration tests: vitest runs them one file at a
 time against the real Postgres and Redis started by `npm run infra`, with no
 mocks of either. `test/helpers.ts` builds the app with short timers
 (`OFFER_TTL_MS=400`, `RIDER_OFFLINE_AFTER_MS=600`, `DISPATCH_SWEEP_MS=100`),
@@ -570,8 +575,8 @@ uses a real socket.
 | `test/state-machine.test.ts` | Full legal path to `DELIVERED`; illegal jumps are 409; unpaid accept is 402; customer cancel only before `READY`; a repeat of the current status is 200 only for a role that may make the move and 409 on a finished order; cancelling a paid order leaves `refund_due`; cancel frees the rider. |
 | `test/idempotency.test.ts` | 20 parallel creates with one key give one order; same key with another body is 422; a missing or empty key is 400 and creates nothing; alias field names and numeric `total`. |
 | `test/payments.test.ts` | Valid signature accepts and pays the order; flipped digit, altered body, old timestamp and missing header are 401; a repeated event id is processed once; unknown order is 404 and does not consume the id; a payment for a cancelled order leaves `refund_due`; malformed signed event is 400. |
-| `test/location.test.ts` | `nearby` returns riders nearest first; a ping marks the rider online; out-of-range coordinates are 400; a silent rider goes offline and gets no offer. |
-| `test/dispatch-race.test.ts` | 25 racing dispatches give one pending offer; 10 parallel accepts assign once; accept after expiry is 409 and releases the slot; nearest idle rider first; batching; expiry re-offers to another rider; 10 riders and 30 orders never double-assign or exceed capacity. |
+| `test/location.test.ts` | `nearby` returns riders nearest first; a ping marks the rider online; a latitude the index cannot hold is 400, not 503, for pings and for eval `near` (no actors created); alternative spellings of a position are accepted; the offline sweep removes only silent riders; a silent rider goes offline and gets no offer. |
+| `test/dispatch-race.test.ts` | 25 racing dispatches give one pending offer; 10 parallel accepts assign once; accept after expiry is 409 and releases the slot; nearest idle rider first; batching; expiry re-offers to another rider; an online rider behind 31 just-offline ones is still found; 10 riders and 30 orders never double-assign or exceed capacity. |
 | `test/tracking.test.ts` | Stream order `snapshot`, `status`, `assignment`, falling `location` ETAs, end on `DELIVERED`; non-party is 404; per-user stream cap. |
 | `test/support.test.ts` | Rules path: real status in the answer; slow kitchen classified as `RESTAURANT_PREP_SLOW`; another customer's order is 404; no-orders case; question length cap; `validateAnswer` guard. |
 | `test/support-llm.test.ts` | LLM path against a stub Messages API: grounded answer returns `source: "llm"`; a wrong status is discarded; the model cannot read another customer's order; three API failures open the breaker. |

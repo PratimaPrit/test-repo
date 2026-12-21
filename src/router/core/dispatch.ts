@@ -70,9 +70,10 @@ async function findCandidates(state: DispatchDeps, order: Order, surge: number):
   let sample = FIRST_SAMPLE;
   for (;;) {
     const nearby = await state.locations.nearby(order.pickup, radius, sample);
-    const candidates = await candidatesAmong(state, order, nearby);
+    const candidates = await candidatesAmong(state, order, nearby.riders);
     if (candidates.length > 0) return candidates;
-    if (nearby.length === sample && sample < MAX_SAMPLE) sample *= 4;
+    // more riders may sit just past the sample (behind busy or offline ones): look further in this radius before widening it
+    if (nearby.truncated && sample < MAX_SAMPLE) sample *= 4;
     else if (radius < DISPATCH_MAX_RADIUS_M) radius = Math.min(DISPATCH_MAX_RADIUS_M, radius * 2);
     else return [];
   }

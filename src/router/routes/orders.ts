@@ -7,14 +7,8 @@ import { createOrder, getOrderFor, transition, viewOf } from '../core/orders.js'
 import { serverWrap } from '../services/api.js';
 import { JWTAuth } from '../services/authentication.js';
 import { orderResponse } from '../types/transformers.js';
+import { isObject, rename } from '../utils/aliases.js';
 import type { AppState } from './app.js';
-
-type Json = Record<string, unknown>;
-const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
-
-function rename(target: Json, from: string, to: string) {
-  if (from in target && !(to in target)) target[to] = target[from];
-}
 
 // Accepts the field spellings other clients of this contract are known to send.
 async function acceptAliases(request: FastifyRequest) {

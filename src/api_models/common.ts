@@ -1,5 +1,6 @@
 import { Type, type TSchema, type TSchemaOptions } from 'typebox';
 import type { Role } from '../common_enums/enums.js';
+import { MAX_LATITUDE } from '../common_utils/geo.js';
 import { ID_PATTERN, type Id, type IdKind } from '../common_utils/id_type.js';
 import { ERROR_STATUS, ErrorResponse, type ErrorCode } from './errors.js';
 
@@ -15,10 +16,10 @@ export const RiderIdSchema = idSchema<'rider'>('rider_Q4mZ8xVt2LcR5gWn1SyD');
 export const OrderIdSchema = idSchema<'order'>('order_p3Ke9TaX6vNw0JrB5hUo');
 export const OfferIdSchema = idSchema<'offer'>('offer_G1sF7dMy4QzC8kLe2RtV');
 export const BatchIdSchema = idSchema<'batch'>('batch_n6WqA0jHx3PbY9uTc5Ei');
-export const PointSchema = Type.Object({
-  lat: Type.Number({ minimum: -90, maximum: 90 }),
-  lng: Type.Number({ minimum: -180, maximum: 180 }),
-});
+// Every coordinate enters through these two, so a position the location index cannot store is a 400 at the boundary.
+export const Latitude = Type.Number({ minimum: -MAX_LATITUDE, maximum: MAX_LATITUDE });
+export const Longitude = Type.Number({ minimum: -180, maximum: 180 });
+export const PointSchema = Type.Object({ lat: Latitude, lng: Longitude });
 export const Nullable = <T extends TSchema>(schema: T) => Type.Union([schema, Type.Null()]);
 export const IsoTime = Type.String({ description: 'ISO 8601 timestamp' });
 

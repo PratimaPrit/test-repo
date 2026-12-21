@@ -17,11 +17,18 @@ export interface NearbyRider extends Point {
   distM: number;
 }
 
+export interface NearbySearch {
+  // online riders only, nearest first
+  riders: NearbyRider[];
+  // the index held at least `count` entries in the radius, so a larger count may find riders this search did not reach
+  truncated: boolean;
+}
+
 // Rider positions live only in Redis: a ping is one pipeline and never a SQL write.
 export interface RiderLocationStore {
   ping(riderId: RiderId, point: Point): Promise<number>;
   pingMany(entries: readonly { id: RiderId; point: Point }[]): Promise<void>;
-  nearby(center: Point, radiusM: number, count: number): Promise<NearbyRider[]>;
+  nearby(center: Point, radiusM: number, count: number): Promise<NearbySearch>;
   position(riderId: RiderId): Promise<RiderPosition | null>;
   onlineCount(): Promise<number>;
   sweepOffline(): Promise<RiderId[]>;
@@ -57,12 +64,14 @@ export function makeRiderLocationStore(redis: RedisConnectionPool, conf: Pick<Se
     // Freshness is decided here, at read time, so correctness never depends on the offline sweeper having run.
     async nearby(center, radiusM, count) {
       const found = await redis.geoSearchByRadius(GEO_KEY, center, radiusM, count);
-      if (found.length === 0) return [];
+      if (found.length === 0) return { riders: [], truncated: false };
       const seen = await redis.sortedSetScores(SEEN_KEY, found.map((entry) => entry.member));
       const cutoff = staleBefore();
-      return found
+      const riders = found
         .filter((_, index) => (seen[index] ?? 0) >= cutoff)
         .map(({ member, distanceM, point }) => ({ id: riderIdOf(member), distM: distanceM, ...point }));
+      // judged on what the index returned, not on who is still online: stale entries must not hide riders behind them
+      return { riders, truncated: found.length === count };
     },
 
     async position(riderId) {
@@ -73,8 +82,8 @@ export function makeRiderLocationStore(redis: RedisConnectionPool, conf: Pick<Se
     onlineCount: () => redis.sortedSetCount(SEEN_KEY, staleBefore(), '+inf'),
 
     async sweepOffline() {
-      const stale = await redis.sortedSetRangeBelow(SEEN_KEY, staleBefore(), SWEEP_BATCH);
-      if (stale.length > 0) await redis.pipeline().sortedSetRemove(SEEN_KEY, stale).sortedSetRemove(GEO_KEY, stale).exec();
+      // read and removal are one atomic step, so a rider who pings during the sweep is never removed while online
+      const stale = await redis.sortedSetTakeBelow(SEEN_KEY, GEO_KEY, staleBefore(), SWEEP_BATCH);
       return stale.map(riderIdOf);
     },
   };

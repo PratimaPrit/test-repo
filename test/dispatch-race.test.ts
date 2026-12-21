@@ -190,3 +190,23 @@ describe('dispatch with workers', () => {
     expect(perRider.every((row) => row.n <= 2)).toBe(true);
   });
 });
+
+describe('dispatch when many riders have just gone offline', () => {
+  let t: TestApp;
+  beforeAll(async () => {
+    // riders go offline after 600 ms here and, with no workers, nothing sweeps them out of the index
+    t = await startTestApp({ OFFER_TTL_MS: 400 }, { workers: false });
+  });
+  afterAll(() => t.close());
+
+  it('finds the online rider standing behind them', async () => {
+    const a = await t.actors({ riders: 32, restaurants: 1, customers: 1 }, { near: area(9) });
+    const order = await t.paidReadyOrder(a.customers[0], a.restaurants[0]);
+    await sleep(700);
+    // the only online rider is farther from the pickup than all 31 stale ones, but inside the first search radius
+    await t.ping(a.riders[0], offset(order.pickup, 4500));
+
+    expect(await dispatchOrder(t.state, order.id)).toBe('offered');
+    expect((await t.offers(a.riders[0])).map((offer) => offer.order_id)).toEqual([order.id]);
+  });
+});

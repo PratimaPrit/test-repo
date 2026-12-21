@@ -1,6 +1,5 @@
 // Redis arguments used when a command is sent through the generic `call` interface.
 export const REDIS_ARG_EX = 'EX';
-export const REDIS_ARG_LIMIT = 'LIMIT';
 export const REDIS_ARG_COUNT = 'COUNT';
 export const REDIS_ARG_ASC = 'ASC';
 export const REDIS_ARG_WITHDIST = 'WITHDIST';

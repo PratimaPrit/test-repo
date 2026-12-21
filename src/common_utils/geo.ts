@@ -1,3 +1,6 @@
+// The location index (Redis GEO) cannot hold a latitude beyond this, so no position past it is accepted anywhere.
+export const MAX_LATITUDE = 85.05112878;
+
 export interface Point {
   lat: number;
   lng: number;

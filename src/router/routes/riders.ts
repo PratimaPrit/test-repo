@@ -9,6 +9,7 @@ import {
   RiderRouteResponse,
 } from '../../api_models/riders.js';
 import type { Flow } from '../../common_enums/flow.js';
+import { acceptPointAliases } from '../utils/aliases.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
 import { acceptOffer, listOpenOffers } from '../core/dispatch.js';
 import { viewOf } from '../core/orders.js';
@@ -31,6 +32,7 @@ export const server =
       '/api/riders/:id/location',
       {
         preParsing: riderWrite.guard(state),
+        preValidation: acceptPointAliases,
         schema: {
           tags,
           operationId: 'RiderLocationUpdate' satisfies Flow, summary: 'Report the rider position (also the liveness signal)',

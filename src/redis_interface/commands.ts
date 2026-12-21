@@ -6,7 +6,6 @@ import {
   REDIS_ARG_COUNT,
   REDIS_ARG_EX,
   REDIS_ARG_FROMLONLAT,
-  REDIS_ARG_LIMIT,
   REDIS_ARG_WITHCOORD,
   REDIS_ARG_WITHDIST,
   REDIS_UNIT_METRES,
@@ -15,6 +14,16 @@ import { RedisError, type RedisErrorKind } from './errors.js';
 import type { GeoMember, GeoSearchEntry, ScoreBound } from './types.js';
 
 type GeoSearchReply = [member: string, dist: string, coords: [lng: string, lat: string]][];
+
+// Reads the members scored below ARGV[1] and removes them from both keys in one step. A script runs alone on the
+// server, so a member re-scored by another client is either still fresh when read or re-added after the removal.
+const TAKE_BELOW = `
+local taken = redis.call('ZRANGEBYSCORE', KEYS[1], '-inf', '(' .. ARGV[1], 'LIMIT', 0, ARGV[2])
+if #taken > 0 then
+  redis.call('ZREM', KEYS[1], unpack(taken))
+  redis.call('ZREM', KEYS[2], unpack(taken))
+end
+return taken`;
 
 const failAs = (kind: RedisErrorKind) => (cause: unknown) => {
   throw new RedisError(kind, cause);
@@ -44,11 +53,6 @@ export class RedisPipeline {
 
   sortedSetAdd(key: string, score: number, member: string): this {
     this.chain.zadd(this.addPrefix(key), score, member);
-    return this;
-  }
-
-  sortedSetRemove(key: string, members: readonly string[]): this {
-    this.chain.zrem(this.addPrefix(key), ...members);
     return this;
   }
 
@@ -122,11 +126,13 @@ export abstract class RedisCommands {
     return this.pool.zcount(this.addPrefix(key), min, max).catch(failAs('SortedSetReadFailed'));
   }
 
-  // members with a score strictly below `below`, lowest first
-  sortedSetRangeBelow(key: string, below: number, limit: number): Promise<string[]> {
-    return this.pool
-      .zrangebyscore(this.addPrefix(key), '-inf', `(${below}`, REDIS_ARG_LIMIT, 0, limit)
-      .catch(failAs('SortedSetReadFailed'));
+  // Removes up to `limit` members scored strictly below `below` from `key`, and the same members from the
+  // sorted set `alsoFrom`, atomically. Returns them, lowest score first.
+  async sortedSetTakeBelow(key: string, alsoFrom: string, below: number, limit: number): Promise<string[]> {
+    const taken = await this.pool
+      .eval(TAKE_BELOW, 2, this.addPrefix(key), this.addPrefix(alsoFrom), below, limit)
+      .catch(failAs('SortedSetTakeFailed'));
+    return taken as string[];
   }
 
   pipeline(): RedisPipeline {

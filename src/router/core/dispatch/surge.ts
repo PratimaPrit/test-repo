@@ -22,7 +22,7 @@ export async function surgeAt(state: Pick<AppState, 'store' | 'redis' | 'locatio
 
   const dLat = metresToLat(AREA_M);
   const dLng = metresToLng(AREA_M, point.lat);
-  const nearby = await state.locations.nearby(point, AREA_M, RIDER_SAMPLE);
+  const { riders: nearby } = await state.locations.nearby(point, AREA_M, RIDER_SAMPLE);
   const [waiting, free] = await Promise.all([
     countWaitingOrders(state.store.conn, {
       minLat: point.lat - dLat,

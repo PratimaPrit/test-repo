@@ -10,7 +10,7 @@ const MESSAGES = {
   GeoPositionFailed: 'Failed to get member position from geo index in Redis',
   SortedSetAddFailed: 'Failed to add members to sorted set in Redis',
   SortedSetReadFailed: 'Failed to read from sorted set in Redis',
-  SortedSetRemoveFailed: 'Failed to remove members from sorted set in Redis',
+  SortedSetTakeFailed: 'Failed to take members from sorted set in Redis',
   PipelineFailed: 'Failed to execute pipeline in Redis',
   SubscribeError: 'Failed to subscribe to a channel',
   PublishError: 'Failed to publish to a channel',
