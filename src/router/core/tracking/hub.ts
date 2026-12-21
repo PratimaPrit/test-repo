@@ -2,7 +2,7 @@ import type { TrackingEvent } from '../../../api_models/tracking.js';
 import { isInTerminalState, type TrackEventType } from '../../../common_enums/enums.js';
 import { startLoop, type Loop } from '../../../common_utils/loop.js';
 import type { Order } from '../../../domain_models/order.js';
-import { findOrder } from '../../../storage_impl/orders.js';
+import { findOrder, findOrderVersions } from '../../../storage_impl/orders.js';
 import { subscribeTracking } from '../../../storage_impl/redis/pub_sub.js';
 import type { RiderPosition } from '../../../storage_impl/redis/rider_locations.js';
 import type { AppState } from '../../routes/app.js';
@@ -101,6 +101,38 @@ export function makeHub(state: HubState): TrackingHub {
     for (const listener of entry.listeners) listener(event, final);
   }
 
+  // The reload a lost notification would have caused; the frame is named after what turned out to have changed.
+  async function catchUp(orderId: OrderId, entry: Entry) {
+    const before = entry.loaded?.order;
+    const loaded = await reload(orderId, entry);
+    if (loaded) {
+      const type = before?.status !== loaded.order.status ? 'status' : before.riderId !== loaded.order.riderId ? 'assignment' : 'eta';
+      emit(entry, toEvent(type, loaded, offlineAfterMs), isInTerminalState(loaded.order.status));
+    }
+  }
+
+  // While an order waits (kitchen, silent rider) nothing else is sent, yet its ETA still moves with the clock, so every
+  // tracked order gets a frame; it is also the stream's keep-alive. A notification can be lost (Redis restart, dropped
+  // subscription), so the same pass compares each held order with the database, in one query, and reloads the ones
+  // that have moved on. A stream is therefore never wrong for longer than one refresh interval.
+  async function refreshAll() {
+    const tracked = [...entries.keys()];
+    const versions = tracked.length === 0 ? [] : await findOrderVersions(state.store.conn, tracked);
+    for (const stored of versions) {
+      // read after the query: a reload that finished meanwhile is newer than `stored`, and is then simply reloaded again
+      const entry = entries.get(stored.id);
+      const held = entry?.loaded;
+      if (entry && held) {
+        const moved =
+          stored.status !== held.order.status ||
+          stored.riderId !== held.order.riderId ||
+          stored.updatedAt.getTime() !== held.order.updatedAt.getTime();
+        if (moved) void enqueue(entry, () => catchUp(stored.id, entry));
+        else emit(entry, toEvent('eta', held, offlineAfterMs), false);
+      }
+    }
+  }
+
   return {
     async start() {
       unsubscribe = await subscribeTracking(state.redis.subscriber, {
@@ -134,11 +166,7 @@ export function makeHub(state: HubState): TrackingHub {
           }
         },
       });
-      // While an order waits (kitchen, silent rider) nothing else is sent, yet its ETA still moves with the clock.
-      // The refresh is computed from the state already held, so it costs no query; it is also the stream's keep-alive.
-      refresh = startLoop('tracking-refresh', state.conf.TRACK_REFRESH_MS, state.log, async () => {
-        for (const entry of entries.values()) if (entry.loaded) emit(entry, toEvent('eta', entry.loaded, offlineAfterMs), false);
-      });
+      refresh = startLoop('tracking-refresh', state.conf.TRACK_REFRESH_MS, state.log, refreshAll);
     },
 
     async stop() {

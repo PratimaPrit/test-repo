@@ -11,7 +11,7 @@ const SettingsSchema = Type.Object({
   JWT_SECRET: Type.String({ minLength: 32 }),
   WEBHOOK_SECRET: Type.String({ minLength: 1 }),
   WEBHOOK_TOLERANCE_S: Type.Integer({ minimum: 1, default: 300 }),
-  WEBHOOK_DUPLICATE_STATUS: Type.Integer({ minimum: 200, maximum: 499, default: 200 }),
+  WEBHOOK_DUPLICATE_STATUS: Type.Union([Type.Literal(200), Type.Literal(409)], { default: 200 }),
   EVAL_HOOKS_ENABLED: Type.Boolean({ default: false }),
   EVAL_HOOK_TOKEN: Type.Optional(Type.String()),
   MOCK_PAYMENTS_ENABLED: Type.Boolean({ default: false }),

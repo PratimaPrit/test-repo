@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
+import type { OrderId } from '../src/common_utils/id_type.js';
 import { orders } from '../src/drizzle_models/schema/index.js';
 import { NEAR, offset, openStream, startTestApp, waitFor, type Actors, type SseStream, type TestApp } from './helpers.js';
 
@@ -143,6 +144,43 @@ describe('a tracking stream after the assigned rider goes silent', () => {
     expect(silent.data).toMatchObject({ status: 'READY', rider_id: rider.id, rider_location: null });
     expect(Math.abs((silent.data.eta_seconds as number) - fresh.body.eta_seconds)).toBeLessThanOrEqual(1);
     stream.close();
+  });
+});
+
+describe('a tracking stream whose notifications were lost', () => {
+  let t: TestApp;
+  let a: Actors;
+  let base: string;
+
+  beforeAll(async () => {
+    t = await startTestApp({ TRACK_REFRESH_MS: 100 }, { workers: false });
+    a = await t.actors({ restaurants: 1, customers: 1 });
+    base = await t.listen();
+  });
+  afterAll(() => t.close());
+
+  // written straight to the table: the change happens, and nothing is published about it
+  const moveSilently = (orderId: OrderId, status: 'READY' | 'CANCELLED') =>
+    t.state.store.conn.update(orders).set({ status, updatedAt: sql`now()` }).where(eq(orders.id, orderId));
+  const sawStatus = (stream: SseStream, status: string) =>
+    waitFor(async () => stream.frames.some((frame) => frame.event === 'status' && frame.data.status === status));
+
+  it('catches up with the database on the next refresh and ends once the order is finished', async () => {
+    const order = await t.paidOrder(a.customers[0], a.restaurants[0]);
+    const stream = await openStream(`${base}/api/orders/${order.id}/track`, a.customers[0].token);
+    await waitFor(async () => stream.frames.length >= 1);
+    expect(stream.frames[0].data.status).toBe('ACCEPTED');
+
+    await moveSilently(order.id, 'READY');
+    await sawStatus(stream, 'READY');
+
+    await moveSilently(order.id, 'CANCELLED');
+    await stream.ended;
+    expect(stream.frames.at(-1)).toMatchObject({ event: 'status', data: { status: 'CANCELLED', eta_seconds: null } });
+    // nothing older is sent after the newer state
+    const statuses = stream.frames.map((frame) => frame.data.status);
+    expect(statuses.lastIndexOf('ACCEPTED')).toBeLessThan(statuses.indexOf('READY'));
+    expect(statuses.lastIndexOf('READY')).toBeLessThan(statuses.indexOf('CANCELLED'));
   });
 });
 

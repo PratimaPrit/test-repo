@@ -1,4 +1,5 @@
-import { and, asc, between, count, desc, eq, gte, inArray, ne, notExists, sql } from 'drizzle-orm';
+import { and, asc, between, count, desc, eq, gte, inArray, lt, ne, notExists, or, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import type { ActorRole, EnteredOrderStatus, OrderStatus } from '../../common_enums/enums.js';
 import { now, nowPlusSeconds, type Connection, type Transaction } from '../lib.js';
 import { offerPending, offers, orderActive, orders, orderWaiting, type OrderNew, type Order } from '../schema/index.js';
@@ -171,13 +172,36 @@ export function findRecentOrdersOfCustomer(conn: Connection, customerId: Custome
     .limit(limit);
 }
 
-export function findOrdersCreatedSince(conn: Connection, sinceHours: number, limit: number): Promise<Order[]> {
+// Its creation time is read back in SQL, so the comparison keeps the column's full precision.
+function createdBefore(conn: Connection, orderId: OrderId) {
+  const previous = alias(orders, 'previous');
+  const createdAt = conn.select({ createdAt: previous.createdAt }).from(previous).where(eq(previous.id, orderId));
+  return or(lt(orders.createdAt, createdAt), and(eq(orders.createdAt, createdAt), lt(orders.id, orderId)));
+}
+
+// Newest first, one page at a time: `after` is the last order of the previous page.
+export function findOrdersCreatedSince(conn: Connection, sinceHours: number, limit: number, after?: OrderId): Promise<Order[]> {
   return conn
     .select()
     .from(orders)
-    .where(gte(orders.createdAt, sql`now() - make_interval(hours => ${sinceHours}::int)`))
-    .orderBy(desc(orders.createdAt))
+    .where(and(gte(orders.createdAt, sql`now() - make_interval(hours => ${sinceHours}::int)`), after && createdBefore(conn, after)))
+    .orderBy(desc(orders.createdAt), desc(orders.id))
     .limit(limit);
+}
+
+// The columns that change whenever an order moves on, for comparing against a copy held in memory.
+export interface OrderVersion {
+  id: OrderId;
+  status: OrderStatus;
+  riderId: RiderId | null;
+  updatedAt: Date;
+}
+
+export function findOrderVersions(conn: Connection, orderIds: readonly OrderId[]): Promise<OrderVersion[]> {
+  return conn
+    .select({ id: orders.id, status: orders.status, riderId: orders.riderId, updatedAt: orders.updatedAt })
+    .from(orders)
+    .where(inArray(orders.id, [...orderIds]));
 }
 
 export function countOrdersByStatus(conn: Connection): Promise<{ status: OrderStatus; n: number }[]> {

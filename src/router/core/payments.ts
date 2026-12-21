@@ -11,9 +11,9 @@ import { generateId, type OrderId } from '../../common_utils/id_type.js';
 
 export type WebhookOutcome = 'processed' | 'duplicate';
 
-export function handleEvent(state: Pick<AppState, 'store'>, event: IncomingWebhookEvent): Promise<WebhookOutcome> {
+export async function handleEvent(state: Pick<AppState, 'store' | 'conf'>, event: IncomingWebhookEvent): Promise<WebhookOutcome> {
   const orderId = event.data.order_id;
-  return state.store.transaction(async (tx) => {
+  const outcome = await state.store.transaction(async (tx): Promise<WebhookOutcome> => {
     const fresh = await recordPaymentEvent(tx, {
       id: event.id,
       type: event.type,
@@ -25,6 +25,11 @@ export function handleEvent(state: Pick<AppState, 'store'>, event: IncomingWebho
     else if (fresh && event.type === 'payment.succeeded') await recordSuccess(tx, event);
     return fresh ? 'processed' : 'duplicate';
   });
+  // A repeated event id never has a second effect. Whether the sender is told "already done" or refused is configuration.
+  if (outcome === 'duplicate' && state.conf.WEBHOOK_DUPLICATE_STATUS === 409) {
+    throw new ApiErrorResponse('DUPLICATE_EVENT', 'This event id was already processed');
+  }
+  return outcome;
 }
 
 async function recordSuccess(tx: Transaction, event: IncomingWebhookEvent): Promise<void> {

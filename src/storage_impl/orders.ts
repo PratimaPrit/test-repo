@@ -21,9 +21,10 @@ export async function insertOrder(tx: Transaction, order: OrderNew): Promise<Ord
   return row && orderFromStorage(row);
 }
 
-// these return ids, counts or nothing, so the queries are the interface
+// these return ids, counts, versions or nothing, so the queries are the interface
 export {
   advanceDispatchRound,
+  findOrderVersions,
   countOrdersByStatus,
   countWaitingOrders,
   dispatchLatencyLastHour,

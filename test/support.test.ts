@@ -1,10 +1,63 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { orders } from '../src/drizzle_models/schema/index.js';
+import type { OrderId } from '../src/common_utils/id_type.js';
 import { loadSettings } from '../src/router/configs/settings.js';
+import { delayReport } from '../src/router/core/admin.js';
 import { startTestApp, type Actors, type ErrorReply, type TestApp } from './helpers.js';
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
+
+describe('delay report for operations', () => {
+  let t: TestApp;
+  let a: Actors;
+  const report = (query: string) => t.call('GET', `/api/admin/delays?${query}`, { token: t.token('admin') });
+  const makeLate = (orderId: OrderId, placedMinutesAgo: number) =>
+    t.state.store.conn
+      .update(orders)
+      .set({
+        createdAt: minutesAgo(placedMinutesAgo),
+        paidAt: minutesAgo(placedMinutesAgo - 1),
+        acceptedAt: minutesAgo(placedMinutesAgo - 1),
+        promisedAt: minutesAgo(10),
+      })
+      .where(eq(orders.id, orderId));
+
+  beforeAll(async () => {
+    t = await startTestApp({}, { workers: false });
+    a = await t.actors({ restaurants: 1, customers: 1 });
+  });
+  afterAll(() => t.close());
+
+  it('reports a delayed order that is older than more on-time orders than the limit', async () => {
+    const [customer] = a.customers;
+    const late = await t.paidOrder(customer, a.restaurants[0]);
+    await makeLate(late.id, 40);
+    await t.paidOrder(customer, a.restaurants[0]);
+    await t.paidOrder(customer, a.restaurants[0]);
+
+    const res = await report('limit=2');
+    expect(res.body.summary).toEqual({ RESTAURANT_PREP_SLOW: 1 });
+    expect(res.body.orders.map((row: { order_id: string }) => row.order_id)).toEqual([late.id]);
+  });
+
+  it('counts every delayed order in the summary, lists the newest up to the limit, and reads the window page by page', async () => {
+    const [customer] = a.customers;
+    const older = await t.paidOrder(customer, a.restaurants[0]);
+    await makeLate(older.id, 60);
+    const newer = await t.paidOrder(customer, a.restaurants[0]);
+    await makeLate(newer.id, 30);
+
+    // five orders in the window, read two at a time; three of them are late (one from the test above)
+    const paged = await delayReport(t.state, 24, 1, 2);
+    expect(paged.summary).toEqual({ RESTAURANT_PREP_SLOW: 3 });
+    expect(paged.orders.map((row) => row.order_id)).toEqual([newer.id]);
+
+    const all = await delayReport(t.state, 24, 100, 2);
+    expect(all.orders.map((row) => row.order_id)).toEqual([newer.id, expect.any(String), older.id]);
+    expect(new Set(all.orders.map((row) => row.order_id)).size).toBe(3);
+  });
+});
 
 describe('support assistant (rules path, model unreachable)', () => {
   let t: TestApp;
@@ -13,7 +66,7 @@ describe('support assistant (rules path, model unreachable)', () => {
 
   beforeAll(async () => {
     t = await startTestApp({}, { workers: false });
-    a = await t.actors({ restaurants: 1, customers: 3 });
+    a = await t.actors({ restaurants: 1, customers: 4 });
   });
   afterAll(() => t.close());
 
@@ -25,6 +78,33 @@ describe('support assistant (rules path, model unreachable)', () => {
     expect(res.body.answer).toMatch(/^Status: ACCEPTED\. The restaurant has your order and is preparing it\. Estimated arrival in about \d+ min\.$/);
     expect(res.body.tool_calls[0]).toMatchObject({ name: 'get_order_status', input: { order_id: order.id }, output: { status: 'ACCEPTED' } });
     expect(res.body.eta_seconds).toBeGreaterThan(0);
+  });
+
+  it('says nothing about lateness for a cancelled order, and speaks in the past about a delivered one', async () => {
+    const customer = a.customers[3];
+    const cancelled = await t.paidOrder(customer, a.restaurants[0]);
+    await t.setStatus(customer, cancelled.id, 'CANCELLED');
+    const afterCancel = await ask(customer.token, { question: 'Why is it late?', order_id: cancelled.id });
+    expect(afterCancel.body.answer).toBe('Status: CANCELLED. This order was cancelled and will not arrive.');
+    expect(afterCancel.body.delay).toMatchObject({ is_late: false, reason_code: 'CANCELLED' });
+
+    const delivered = await t.paidOrder(customer, a.restaurants[0]);
+    await t.state.store.conn
+      .update(orders)
+      .set({
+        status: 'DELIVERED',
+        acceptedAt: minutesAgo(40),
+        readyAt: minutesAgo(15),
+        assignedAt: minutesAgo(14),
+        pickedUpAt: minutesAgo(12),
+        deliveredAt: minutesAgo(1),
+        promisedAt: minutesAgo(11),
+      })
+      .where(eq(orders.id, delivered.id));
+    const afterDelivery = await ask(customer.token, { question: 'Why was it late?', order_id: delivered.id });
+    expect(afterDelivery.body.answer).toBe(
+      'Status: DELIVERED. Your order has arrived. It arrived about 10 min late. Reason: The restaurant took longer than usual to prepare the order.',
+    );
   });
 
   it('classifies a slow kitchen as the reason an order is late', async () => {

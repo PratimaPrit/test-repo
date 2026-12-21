@@ -145,7 +145,7 @@ value counts as unset.
 | `JWT_SECRET` | required | at least 32 chars, else boot fails |
 | `WEBHOOK_SECRET` | required | |
 | `WEBHOOK_TOLERANCE_S` | `300` | |
-| `WEBHOOK_DUPLICATE_STATUS` | `200` | HTTP status for an already-processed event id (200..499) |
+| `WEBHOOK_DUPLICATE_STATUS` | `200` | answer to an already-processed event id: `200` (acknowledge) or `409` (refuse); nothing else is accepted |
 | `EVAL_HOOKS_ENABLED` | `false` | registers `/api/eval/*` |
 | `EVAL_HOOK_TOKEN` | unset | if set, `/api/eval/*` requires header `X-Eval-Token` |
 | `MOCK_PAYMENTS_ENABLED` | `false` | registers the mock payment route |
@@ -160,7 +160,7 @@ value counts as unset.
 | `DISPATCH_SWEEP_MS` | `2000` | |
 | `DISPATCH_CONCURRENCY` | `20` | |
 | `TRACK_STREAMS_PER_USER` | `100` | concurrent tracking streams one user may hold |
-| `TRACK_REFRESH_MS` | `15000` | how often an open tracking stream gets a fresh ETA frame |
+| `TRACK_REFRESH_MS` | `15000` | how often an open tracking stream gets a fresh ETA frame and is checked against the database |
 | `RATE_LIMIT_ENABLED` / `RATE_LIMIT_MAX` | `true` / `1200` | per principal per minute |
 | `CORS_ORIGINS` | empty | comma list; empty registers no CORS plugin |
 | `TRUST_PROXY` | `false` | `true` on Railway |
@@ -199,7 +199,7 @@ Every non-2xx response has this shape and no other:
 | 402 | `PAYMENT_REQUIRED` |
 | 403 | `FORBIDDEN` |
 | 404 | `NOT_FOUND`, `ORDER_NOT_FOUND`, `OFFER_NOT_FOUND` |
-| 409 | `EMAIL_TAKEN`, `ILLEGAL_TRANSITION`, `NO_RIDER_ASSIGNED`, `OFFER_NOT_AVAILABLE` |
+| 409 | `DUPLICATE_EVENT`, `EMAIL_TAKEN`, `ILLEGAL_TRANSITION`, `NO_RIDER_ASSIGNED`, `OFFER_NOT_AVAILABLE` |
 | 413 | `PAYLOAD_TOO_LARGE` |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` |
 | 422 | `IDEMPOTENCY_KEY_REUSED` |
@@ -334,6 +334,7 @@ time. Errors: 404 `ORDER_NOT_FOUND` (unknown id, or the caller is not a party).
 
 - The stream starts with `retry: 3000`, then frames `id: <n>\ndata: <json>\n\n`. There is no `event:` line, so a standard `EventSource` receives every frame in `onmessage`.
 - The kind of frame is `type` inside the JSON: `snapshot` (always first), `status`, `assignment`, `location`, `route`, and `eta`, a refresh sent every `TRACK_REFRESH_MS` (15 s) so the ETA keeps updating while the order waits. It also keeps the connection alive.
+- A stream does not depend on every notification arriving. On each refresh the server compares the orders it is streaming with the database (one query for all of them) and re-reads any that changed without a notification: the stream then gets the `status` or `assignment` frame it missed, and ends if the order is finished. A stream is therefore out of date for at most `TRACK_REFRESH_MS`.
 - Every `data` object has the same shape and carries full current state.
 - A rider's stream ends as soon as the order is no longer theirs to see (their offer expired or was withdrawn, or the order went to another rider); no frame about the other rider is sent to them.
 - After the event for a terminal status (`DELIVERED`, `CANCELLED`) the server ends the stream. `DELIVERED` has `eta_seconds: 0`; `CANCELLED` has `eta_seconds: null`.
@@ -384,7 +385,8 @@ Body:
 - `payment.failed`: sets `payment_status = failed` when currently `pending`.
 - Any other `type` is stored with no effect.
 - 200 `{"received": true}`.
-- An event id seen before → `WEBHOOK_DUPLICATE_STATUS` (default 200) `{"received": true, "duplicate": true}`, no other effect.
+- An event id seen before has no second effect. By default it is acknowledged: 200 `{"received": true, "duplicate": true}`. With `WEBHOOK_DUPLICATE_STATUS=409` it is refused: 409 `DUPLICATE_EVENT` in the standard error envelope.
+- A captured request that is sent again later is refused by its timestamp: older than `WEBHOOK_TOLERANCE_S` → 401 `SIGNATURE_EXPIRED`.
 - Errors: 401 `INVALID_SIGNATURE` (missing or malformed header, wrong digest), 401 `SIGNATURE_EXPIRED`, 400 `VALIDATION_ERROR` (signed body is not JSON or fails the schema), 404 `ORDER_NOT_FOUND` (`payment.succeeded` for an unknown order; the event is not recorded, so a retry can succeed), 413 `PAYLOAD_TOO_LARGE` (over 64 KB).
 - `amount` is stored, not compared with the order's `total`: a verified `payment.succeeded` is what accepts the order.
 
@@ -475,7 +477,7 @@ first dispatch radius and favours batching; it never changes `total`.
 - `delay.stages.*` and `delay.surge_ratio` are null when the stage has not started or no surge was recorded.
 - `intent`: `out_of_scope` when the question uses none of the words a question about an order would (order, food, delivery, rider, late, where, when, status, …); otherwise `why_late` when it matches `/late|delay|long|slow|why/i`, else `where_is_my_order`.
 - The assistant answers two questions, where the order is and why it is late, and every sentence of `answer` is written by the server from the lookup results using fixed templates. The model never writes any part of the reply: its job is to read the question and choose which lookups to run (`get_order_status`, and `get_delay_analysis` for a lateness question). Whatever text it produces is discarded, so an answer cannot state a status, a time or a reason the database does not hold, cannot go off-topic and cannot repeat the model's instructions.
-- "Where is my order?" → `Status: <STATUS>. <one fixed sentence for that status>. Estimated arrival in about <n> min.` "Why is it late?" adds the delay analysis: `It is running about <n> min late. Reason: <reason>.` or `It is currently on time.`
+- "Where is my order?" → `Status: <STATUS>. <one fixed sentence for that status>. Estimated arrival in about <n> min.` "Why is it late?" adds the delay analysis: `It is running about <n> min late. Reason: <reason>.` or `It is currently on time.` For a delivered order the same sentence is in the past (`It arrived about <n> min late. Reason: <reason>.` or `It arrived on time.`), and for a cancelled order nothing is added: it is neither late nor on time.
 - An `out_of_scope` question is not sent to the model: the answer is "I can only help with where your order is and why it is late." followed by the status sentence.
 - `status`, `eta_seconds`, `delay` and the text of `answer` all come from the same database reads.
 - `source`: `llm` when the model chose the lookups within `LLM_TIMEOUT_MS`, looked up the order in context, and ran the delay lookup for a lateness question; `intent` is then what the model's lookups say was asked. Otherwise `rules`: the server picks the lookups from the question's wording (model slow or failing, or its routing incomplete). The wording of `answer` is the same on both paths.
@@ -488,6 +490,8 @@ first dispatch radius and favours batching; it never changes `total`.
 `{"summary": {"<reason_code>": <count>}, "orders": [{"order_id", "status", …delay fields}]}`
 for orders in the window that are late or whose reason is not `ON_TIME`.
 `since_hours` 1..720 (default 24), `limit` 1..1000 (default 200).
+The whole window is examined: `summary` counts every delayed order in it, and
+`orders` lists the newest `limit` of them. On-time orders never use up the limit.
 
 `GET /api/admin/stats` (admin) → 200
 `{"orders_by_status", "waiting_orders", "online_riders", "queue": {"waiting", "active", "delayed"}, "outbox_pending", "dispatch_latency_ms": {"p50", "p95"}, "sse_connections"}`.
@@ -564,7 +568,7 @@ npm run typecheck
 npm test
 ```
 
-13 files, 85 tests. All but `masking.test.ts` are integration tests: vitest runs them one file at a
+13 files, 91 tests. All but `masking.test.ts` are integration tests: vitest runs them one file at a
 time against the real Postgres and Redis started by `npm run infra`, with no
 mocks of either. `test/helpers.ts` builds the app with short timers
 (`OFFER_TTL_MS=400`, `RIDER_OFFLINE_AFTER_MS=600`, `DISPATCH_SWEEP_MS=100`),
@@ -577,11 +581,11 @@ uses a real socket.
 | `test/auth.test.ts` | Missing, foreign-secret, `alg: none` and query-string tokens are 401, also when the body is invalid; any well-formed id that matches nothing (ours, a UUID, a plain word, an id of another kind) is 404 and a malformed one is 400; the role permission matrix (a role without the route's permission is 403); cross-customer and cross-rider access is refused; no admin self-registration; register, login, duplicate email. |
 | `test/state-machine.test.ts` | Full legal path to `DELIVERED`; illegal jumps are 409; unpaid accept is 402; customer cancel only before `READY`; a repeat of the current status is 200 only for a role that may make the move and 409 on a finished order; cancelling a paid order leaves `refund_due`; cancel frees the rider. |
 | `test/idempotency.test.ts` | 20 parallel creates with one key give one order; same key with another body is 422; a missing or empty key is 400 and creates nothing; alias field names and numeric `total`. |
-| `test/payments.test.ts` | Valid signature accepts and pays the order; flipped digit, altered body, old timestamp and missing header are 401; a repeated event id is processed once; unknown order is 404 and does not consume the id; a payment for a cancelled order leaves `refund_due`; malformed signed event is 400. |
+| `test/payments.test.ts` | Valid signature accepts and pays the order; flipped digit, altered body, old timestamp and missing header are 401; a repeated event id is processed once and acknowledged with 200; with `WEBHOOK_DUPLICATE_STATUS=409` the replay is 409 `DUPLICATE_EVENT`, still with one effect, and any other value for the setting is refused at boot; unknown order is 404 and does not consume the id; a payment for a cancelled order leaves `refund_due`; malformed signed event is 400. |
 | `test/location.test.ts` | `nearby` returns riders nearest first; a ping marks the rider online; a latitude the index cannot hold is 400, not 503, for pings and for eval `near` (no actors created); alternative spellings of a position are accepted; the offline sweep removes only silent riders; a silent rider goes offline and gets no offer. |
 | `test/dispatch-race.test.ts` | 25 racing dispatches give one pending offer; 10 parallel accepts assign once; accept after expiry is 409 and releases the slot; nearest idle rider first; batching; expiry re-offers to another rider; an online rider behind 31 just-offline ones is still found; 10 riders and 30 orders never double-assign or exceed capacity. |
-| `test/tracking.test.ts` | Stream order `snapshot`, `status`, `assignment`, falling `location` ETAs, end on `DELIVERED`; no frame is a named event; a ping right after a pickup is measured against the new status; non-party is 404; per-user stream cap; a fresh ETA frame keeps arriving during preparation; after the rider goes silent the stream drops the last position and matches a fresh read; a rider's stream ends when their offer is gone, with nothing about the next rider sent. |
-| `test/support.test.ts` | Rules path: the answer is the status template with the real status; settings refuse to load without a model key; off-topic questions get only the scope note and the status; slow kitchen classified as `RESTAURANT_PREP_SLOW`; another customer's order is 404; no-orders case; question length cap. |
+| `test/tracking.test.ts` | Stream order `snapshot`, `status`, `assignment`, falling `location` ETAs, end on `DELIVERED`; no frame is a named event; a ping right after a pickup is measured against the new status; non-party is 404; per-user stream cap; a fresh ETA frame keeps arriving during preparation; an order changed with no notification is caught up on the next refresh, in order, and the stream ends when it is finished; after the rider goes silent the stream drops the last position and matches a fresh read; a rider's stream ends when their offer is gone, with nothing about the next rider sent. |
+| `test/support.test.ts` | Rules path: the answer is the status template with the real status; settings refuse to load without a model key; off-topic questions get only the scope note and the status; slow kitchen classified as `RESTAURANT_PREP_SLOW`; another customer's order is 404; no-orders case; question length cap; a cancelled order gets no lateness sentence and a delivered one gets it in the past. Delay report: a delayed order older than more on-time orders than `limit` is still reported; the summary counts every delayed order while the list stops at `limit`; the window is read in pages without skipping or repeating an order. |
 | `test/support-llm.test.ts` | LLM path against a stub Messages API: a refused key or unknown model is a 503 naming the setting, on every request; the model's lookups give `source: "llm"` with a server-written answer; nothing the model writes (a false status, an invented time or reason, its instructions, a long story) is ever returned; lateness is explained only from the delay lookup; routing that never looked the order up is not accepted; an off-topic question never reaches the model; the model cannot read another customer's order; one deadline covers the whole conversation, then the rules answer; three API failures open the breaker. |
 | `test/rate-limit.test.ts` | 429 in the standard envelope over budget; one budget per user; made-up tokens share the address budget; health probes exempt. |
 | `test/eval.test.ts` | Exact response shape and usable tokens; a body missing any of the five fields is 400; every issued id carries its kind as prefix; generated ids are unique and well-formed; `X-Eval-Token` enforced when configured; route absent when the flag is off. |
@@ -659,7 +663,7 @@ Behaviours the brief does not specify, chosen as follows. Each is a one-line cha
 
 - Validation errors are **400** (not 422).
 - A replayed order create returns **201** with the original order.
-- A duplicate webhook event id returns **200** with `duplicate: true` (set `WEBHOOK_DUPLICATE_STATUS=409` to reject instead).
+- A duplicate webhook event id returns **200** with `duplicate: true` (set `WEBHOOK_DUPLICATE_STATUS=409` to answer 409 `DUPLICATE_EVENT` instead). Either way it is processed once.
 - Signature failures are **401**.
 - `/api/eval/actors` returns **200**.
 - An order the caller is not a party to is **404**, the same as an unknown id, so order ids cannot be probed.

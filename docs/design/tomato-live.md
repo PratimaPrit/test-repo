@@ -284,7 +284,7 @@ keys under prefix `tomato`. Channels: `order:<order_id>`, `rider:<id>:loc`.
 | 2 | Redis GEO for pings, no SQL write | 400 pings/s cost one pipeline each; radius search is a single command | Positions are lost on a Redis restart (recovered by the next ping, within 5 s); no location history | Trip history or replay is needed: add a stream or time-series store behind the ping |
 | 3 | **Transactional outbox** in front of BullMQ and pub/sub | Removes the database/queue dual write: a committed state change always produces its job and event | Up to 250 ms added latency; at-least-once delivery, so duplicates reach consumers | The relay becomes the bottleneck (outbox backlog grows at steady load): move to log-based CDC |
 | 4 | An offer reserves a capacity slot (**reservation**: reserve → confirm or release) | No over-commit and no wasted offers; one rider is asked at a time | A silent rider blocks a slot, and the order, for up to 30 s | Acceptance rate is low enough that serial offers dominate time-to-assign: switch to broadcast offers, first accept wins |
-| 5 | SSE with **notify-then-reload** events | Ordering, duplicates and reconnects are trivial: every event carries full current state read from Postgres | One Postgres read per status event per API instance tracking that order | Beyond ~50,000 concurrent streams: dedicated gateway tier with sharded channels |
+| 5 | SSE with **notify-then-reload** events | Ordering, duplicates and reconnects are trivial: every event carries full current state read from Postgres | One Postgres read per status event per API instance tracking that order, plus one query per refresh interval per instance that compares every streamed order with the database | Beyond ~50,000 concurrent streams: dedicated gateway tier with sharded channels |
 | 6 | Modular monolith with a `ROLE` switch | One deployable, one codebase, one migration path | API and worker share a release cadence and a failure domain when `ROLE=all` | API and worker load diverge: run separate `ROLE=api` and `ROLE=worker` services (env change only) |
 
 Smaller choices that follow from these: riders poll for offers (no rider push
@@ -303,12 +303,13 @@ riders) limit dispatch throughput first.
 
 | Failure | Behaviour | User experience | Recovery |
 |---|---|---|---|
+| Lost tracking notification (Redis restart, dropped subscription) | The stream keeps showing the state it last read. | Out of date for at most `TRACK_REFRESH_MS` (15 s). | Each refresh compares the streamed orders with Postgres in one query and re-reads the ones that changed; the stream gets the frame it missed and ends if the order is finished. |
 | Redis down | Pings, dispatch and streams fail. Orders and payments still commit; their outbox rows accumulate. The rate limiter fails open (`skipOnError`). `/readyz` returns 503. | Orders can be placed and paid; no new assignments; tracking streams stall. | The outbox drains in id order; the next ping restores each rider's position; the sweeper re-enqueues waiting orders. |
 | Postgres down | Every stateful route returns 503 `SERVICE_UNAVAILABLE` (`retryable: true`); `/readyz` 503; `/livez` still 200. | Requests fail fast with a retryable error. | Idempotency keys and webhook event ids make client and provider retries safe. |
 | Worker crash mid-dispatch | The open transaction rolls back: no offer, no reserved slot. | Assignment is delayed by at most one sweep interval. | BullMQ retries the job (3 attempts, exponential backoff); the sweeper re-enqueues any `READY` order with no rider and no pending offer. |
 | Lost delayed `offer-expire` job | The offer stays `PENDING` past `expires_at`. | None beyond the sweep interval. | The sweeper selects `PENDING` offers with `expires_at <= now()` and expires them. Accept also checks `expires_at` against the database clock. |
 | LLM down, slow or wrong | Timeout (`LLM_TIMEOUT_MS`), API error or routing that skipped a needed lookup → rules path. The model's own text is never used, so a wrong statement cannot reach the customer. Three consecutive failures open the **circuit breaker** for 60 s. | A templated answer with the same `status`, `eta_seconds` and `delay`; `source: "rules"`. | The breaker closes after 60 s. |
-| Duplicate webhook | The `payment_events` insert with `onConflictDoNothing().returning()` returns no row. | `{"received": true, "duplicate": true}` with `WEBHOOK_DUPLICATE_STATUS`; no second transition. | None needed. |
+| Duplicate webhook | The `payment_events` insert with `onConflictDoNothing().returning()` returns no row. | No second transition. 200 `{"received": true, "duplicate": true}`, or 409 `DUPLICATE_EVENT` when `WEBHOOK_DUPLICATE_STATUS=409`. | None needed. |
 | Silent rider | No ping for `RIDER_OFFLINE_AFTER_MS` (60 s): excluded from `nearby` at read time; the offline sweep releases its pending offers. | The order is offered to another rider. | The rider's next ping brings it back online. |
 | Duplicate or reordered pub/sub message | The hub reloads state and emits it. | A repeated event with identical content. | None needed. |
 | API instance restart | Its SSE streams close. | The client reconnects (`retry: 3000`) and receives a fresh `snapshot`. | None needed. |
@@ -358,7 +359,7 @@ Self-score on the skill's seven dimensions (0 to 5):
 | Requirements | 5 | — |
 | Trade-offs | 5 | — |
 | Numbers | 4 | Replace the assumed 10× peak and 35 min stream lifetime with measured values; add bandwidth and Redis memory estimates. |
-| Failure | 4 | Add a tested Redis-outage drill and a replay path for events missed by SSE clients during the outage. |
+| Failure | 4 | Add a tested Redis-outage drill. Streams already recover from missed notifications at the next refresh. |
 | Collaboration | 3 | The grader assumptions in §9 are unconfirmed; the design was not reviewed against a second opinion. |
 
 Total: 29 / 35. Weakest dimension: **Collaboration**. The contract assumptions

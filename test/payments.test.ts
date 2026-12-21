@@ -2,8 +2,40 @@ import { randomUUID } from 'node:crypto';
 import { and, count, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { orderEvents, paymentEvents } from '../src/drizzle_models/schema/index.js';
+import { loadSettings } from '../src/router/configs/settings.js';
 import { sign } from '../src/router/services/authentication/webhook.js';
 import { startTestApp, WEBHOOK_SECRET, type Actors, type ErrorReply, type TestApp } from './helpers.js';
+
+describe('payment webhook configured to refuse a repeated event', () => {
+  let t: TestApp;
+  let a: Actors;
+
+  beforeAll(async () => {
+    t = await startTestApp({ WEBHOOK_DUPLICATE_STATUS: 409 }, { workers: false });
+    a = await t.actors({ restaurants: 1, customers: 1 });
+  });
+  afterAll(() => t.close());
+
+  it('answers the first delivery 200 and the replay 409, with one payment effect', async () => {
+    const order = await t.placeOrder(a.customers[0], a.restaurants[0]);
+    const event = { id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { order_id: order.id, amount: 180 } };
+    const first = await t.webhook(event);
+    const replay = await t.webhook(event);
+    expect([first.status, first.body]).toEqual([200, { received: true }]);
+    expect(replay.status).toBe(409);
+    expect(replay.body.error).toMatchObject({ code: 'DUPLICATE_EVENT', retryable: false });
+
+    const [{ n: acceptedEvents }] = await t.state.store.conn
+      .select({ n: count() })
+      .from(orderEvents)
+      .where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.toStatus, 'ACCEPTED')));
+    expect(acceptedEvents).toBe(1);
+  });
+
+  it('accepts only 200 or 409 for the setting', () => {
+    expect(() => loadSettings({ ...process.env, WEBHOOK_DUPLICATE_STATUS: '500' })).toThrow(/WEBHOOK_DUPLICATE_STATUS/);
+  });
+});
 
 describe('payment webhook', () => {
   let t: TestApp;

@@ -42,6 +42,7 @@ export const webhookServer =
           headers: SignatureHeaders,
           body: IncomingWebhookEvent,
           response: withErrors({ 200: WebhookResponse }, [
+            'DUPLICATE_EVENT',
             'INVALID_SIGNATURE',
             'SIGNATURE_EXPIRED',
             'VALIDATION_ERROR',
@@ -50,11 +51,9 @@ export const webhookServer =
           ]),
         },
       },
-      async (request, reply) => {
+      async (request) => {
         const outcome = await serverWrap('IncomingWebhookReceive', state, request, (state) => handleEvent(state, request.body), noAuth);
-        return outcome === 'duplicate'
-          ? reply.code(state.conf.WEBHOOK_DUPLICATE_STATUS).send({ received: true, duplicate: true })
-          : { received: true as const };
+        return outcome === 'duplicate' ? { received: true as const, duplicate: true as const } : { received: true as const };
       },
     );
   };
