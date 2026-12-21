@@ -8,6 +8,7 @@ import type { AppState } from '../../routes/app.js';
 import { etaAt } from '../../types/transformers.js';
 import { trackingContext } from '../orders.js';
 import { estimate } from './eta.js';
+import type { OrderId, RiderId } from '../../../common_utils/id_type.js';
 
 // `final` is true for the last event of a finished order; the stream should end after it.
 export type Listener = (event: TrackingEvent, final: boolean) => void;
@@ -15,8 +16,8 @@ export type Listener = (event: TrackingEvent, final: boolean) => void;
 export interface TrackingHub {
   start(): Promise<void>;
   stop(): Promise<void>;
-  subscribe(orderId: string, listener: Listener): () => void;
-  snapshot(orderId: string): Promise<TrackingEvent | undefined>;
+  subscribe(orderId: OrderId, listener: Listener): () => void;
+  snapshot(orderId: OrderId): Promise<TrackingEvent | undefined>;
   readonly streams: number;
 }
 
@@ -51,19 +52,19 @@ function toEvent(type: TrackEventType, { order, siblings, riderPos }: Loaded): T
 }
 
 export function makeHub(state: HubState): TrackingHub {
-  const entries = new Map<string, Entry>();
-  const ordersByRider = new Map<string, Set<string>>();
+  const entries = new Map<OrderId, Entry>();
+  const ordersByRider = new Map<RiderId, Set<OrderId>>();
   let streams = 0;
   let unsubscribe: (() => Promise<void>) | undefined;
 
-  function reindex(orderId: string, before: string | null | undefined, after: string | null) {
+  function reindex(orderId: OrderId, before: RiderId | null | undefined, after: RiderId | null) {
     if (before === after) return;
     if (before) ordersByRider.get(before)?.delete(orderId);
     if (after) ordersByRider.set(after, (ordersByRider.get(after) ?? new Set()).add(orderId));
   }
 
   // Messages are only notifications: state is always re-read, so duplicates and reordering are harmless.
-  async function reload(orderId: string, entry: Entry): Promise<Loaded | undefined> {
+  async function reload(orderId: OrderId, entry: Entry): Promise<Loaded | undefined> {
     const order = await findOrder(state.store.conn, orderId);
     if (!order) return undefined;
     const context = await trackingContext(state, order);

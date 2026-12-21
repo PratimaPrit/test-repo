@@ -1,19 +1,19 @@
 import type { SupportAskResponse } from '../../api_models/support.js';
 import type { SupportIntent } from '../../common_enums/enums.js';
-import type { UserActor } from '../../domain_models/actor.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
 import type { Order } from '../../domain_models/order.js';
 import { findOrder, findRecentOrdersOfCustomer } from '../../storage_impl/orders.js';
 import type { AppState } from '../routes/app.js';
 import { rulesAnswer, validateAnswer } from './support/rules.js';
-import { makeTools, type SupportTools } from './support/tools.js';
+import { makeTools, type SupportCaller, type SupportTools } from './support/tools.js';
+import type { OrderId } from '../../common_utils/id_type.js';
 
 type SupportDeps = Pick<AppState, 'store' | 'locations' | 'llm'>;
 
 const LATE_QUESTION = /late|delay|long|slow|why/i;
 const intentOf = (question: string): SupportIntent => (LATE_QUESTION.test(question) ? 'why_late' : 'where_is_my_order');
 
-async function resolveOrder(state: SupportDeps, caller: UserActor, orderId: string | undefined): Promise<Order | undefined> {
+async function resolveOrder(state: SupportDeps, caller: SupportCaller, orderId: OrderId | undefined): Promise<Order | undefined> {
   const { conn } = state.store;
   if (orderId !== undefined) {
     const order = await findOrder(conn, orderId);
@@ -29,10 +29,10 @@ async function resolveOrder(state: SupportDeps, caller: UserActor, orderId: stri
   return (await findRecentOrdersOfCustomer(conn, caller.id, 1)).at(0);
 }
 
-const lookedUp = (tools: SupportTools, orderId: string) =>
-  tools.calls.some((call) => call.name === 'get_order_status' && (call.input as { order_id?: string }).order_id === orderId);
+const lookedUp = (tools: SupportTools, orderId: OrderId) =>
+  tools.calls.some((call) => call.name === 'get_order_status' && (call.input as { order_id?: OrderId }).order_id === orderId);
 
-export async function ask(state: SupportDeps, caller: UserActor, question: string, orderId?: string): Promise<SupportAskResponse> {
+export async function ask(state: SupportDeps, caller: SupportCaller, question: string, orderId?: OrderId): Promise<SupportAskResponse> {
   const intent = intentOf(question);
   const order = await resolveOrder(state, caller, orderId);
   if (!order) {

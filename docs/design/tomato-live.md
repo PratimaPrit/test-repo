@@ -232,10 +232,10 @@ Schema ownership and data access:
 
 | Table | Key | Purpose and access pattern |
 |---|---|---|
-| `users` | `id uuid` | All actors; `role`, optional `email` (unique) and `password_hash`, optional `lat/lng` (restaurant pickup, customer default dropoff), `is_eval`. |
+| `users` | `id varchar(64)` | All actors; `role`, optional `email` (unique) and `password_hash`, optional `lat/lng` (restaurant pickup, customer default dropoff), `is_eval`. |
 | `riders` | `user_id` → `users` | `capacity`, `active_count`, `reserved_count`. `CHECK (active_count >= 0 AND reserved_count >= 0 AND active_count + reserved_count <= capacity)`. |
-| `orders` | `id uuid` | Parties, `status`, `payment_status`, `items jsonb`, `total numeric(12,2) CHECK (total >= 0)`, pickup and dropoff coordinates, `idempotency_key`, `request_hash`, `batch_id`, `dispatch_round`, `surge_ratio`, `promised_at`, cancel fields, one `*_at` timestamp per lifecycle stage. |
-| `offers` | `id uuid` | `order_id`, `rider_id`, `status`, `round`, `distance_m`, `batched_with`, `expires_at`, `responded_at`. |
+| `orders` | `id varchar(64)` | Parties, `status`, `payment_status`, `items jsonb`, `total numeric(12,2) CHECK (total >= 0)`, pickup and dropoff coordinates, `idempotency_key`, `request_hash`, `batch_id`, `dispatch_round`, `surge_ratio`, `promised_at`, cancel fields, one `*_at` timestamp per lifecycle stage. |
+| `offers` | `id varchar(64)` | `order_id`, `rider_id`, `status`, `round`, `distance_m`, `batched_with`, `expires_at`, `responded_at`. |
 | `payment_events` | `id text` (provider event id) | Webhook dedupe and audit: `type`, `order_id`, `amount`, `payload`. |
 | `order_events` | `id bigint identity` | Append-only history per order: `type`, `from_status`, `to_status`, actor, `meta`. Read by delay classification. |
 | `outbox` | `id bigint identity` | `topic`, `payload`, `delay_ms`. Rows are deleted by the relay once published. |
@@ -263,7 +263,7 @@ closed. Lock order in every transaction that touches more than one of them:
 
 Application-side enum and default rule:
 
-- No column has a `DEFAULT`. Business values (`'PLACED'`, `'pending'`, `0`, capacity) come from core and ids from `crypto.randomUUID()`. The insert types (`OrderNew`, `OfferNew`, …) make a forgotten column a compile error; below the type system it fails with a NOT NULL violation instead of silently taking a value.
+- No column has a `DEFAULT`. Business values (`'PLACED'`, `'pending'`, `0`, capacity) come from core and ids from `generateId(kind)` in `src/common_utils/id_type.ts`: `<kind>_<20 random letters and digits>`, typed `Id<kind>` so the compiler rejects an order id where a rider id is expected. Id columns are `varchar(64)` typed with the kind they hold. The insert types (`OrderNew`, `OfferNew`, …) make a forgotten column a compile error; below the type system it fails with a NOT NULL violation instead of silently taking a value.
 - Timestamps are written as an explicit `now()` in SQL, never from the Node clock. The database is the single time authority; offer expiry depends on it.
 - The only database-generated values are the identity ids of `outbox` and `order_events`, whose order must come from one sequence.
 - Enums are application-only and typed end to end. Enum columns are plain `text NOT NULL` (no native Postgres `ENUM`, no `CHECK (… IN (…))`), typed in the schema with Drizzle `$type<Union>()`. `src/common_enums/enums.ts` is the single definition of every closed value set (`ROLES`, `ORDER_STATUSES`, `PAYMENT_STATUSES`, `OFFER_STATUSES`, `ORDER_EVENT_TYPES`, `ACTOR_ROLES`, `OUTBOX_TOPICS`, `DELAY_REASONS` and the API-only sets), so adding a value is a code change with no migration.
@@ -338,7 +338,7 @@ outbox relay's 200-row batch per drain.
 - `claude-sonnet-5-5` is the default `ANTHROPIC_MODEL`; if the key cannot use it, set another model id.
 - Straight-line ETA at a fixed speed is a placeholder for a routing service.
 - Enum membership has no database CHECK. If defence in depth is wanted, one migration adds it with no application change.
-- Deferred by the coverage sweep: media (none), search (none), unique ids (UUIDv4 from the application; identity columns only where order matters), logs (structured pino to stdout with request ids, no shipping pipeline), SLOs (not defined; `/api/admin/stats` exposes dispatch latency p50/p95, queue depth and outbox backlog as the inputs).
+- Deferred by the coverage sweep: media (none), search (none), unique ids (prefixed random ids from the application, about 119 bits; identity columns only where order matters), logs (structured pino to stdout with request ids, no shipping pipeline), SLOs (not defined; `/api/admin/stats` exposes dispatch latency p50/p95, queue depth and outbox backlog as the inputs).
 
 ---
 ### Validation

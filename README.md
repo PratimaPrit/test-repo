@@ -173,9 +173,10 @@ value counts as unset.
 - Auth: `Authorization: Bearer <token>` header only. Tokens are never accepted from a query string. Tokens are HS256 JWTs valid for 24 h with claims `{sub, role, iss: "tomato-live", aud: "tomato-api"}`.
 - Roles: `customer`, `restaurant`, `rider`, `admin`. An admin is created only from `ADMIN_EMAIL`/`ADMIN_PASSWORD` at boot.
 - Authentication runs before the body is parsed or validated, so a request without valid credentials is always answered 401, whatever its body. The rate limiter runs first, so rejected requests still count against the caller's budget. The webhook verifies its signature on the raw bytes before parsing.
-- Ids are any 8-4-4-4-12 hex UUID (the version is not checked); a well-formed id that matches nothing is 404, not 400.
+- Ids are prefixed strings that say what they name: `customer_…`, `restaurant_…`, `rider_…`, `admin_…`, `order_…`, `offer_…`, `batch_…`, `evt_…` (mock payment events) and `req_…` (request ids), each followed by 20 random letters and digits, for example `order_p3Ke9TaX6vNw0JrB5hUo`. Treat them as opaque and case-sensitive.
+- An id sent to the API is checked for shape only: 1..64 characters from letters, digits, `_` and `-`. Any such id that matches nothing is 404, not 400, whether it is one of ours, a UUID or a plain word; other characters or a longer value are 400 `VALIDATION_ERROR`.
 - An inbound `x-request-id` matching `^[\w-]{1,64}$` is reused, otherwise one is generated; it is echoed in the response header and in every error.
-- Ids are UUIDs. Timestamps are ISO 8601 UTC. `total` is a JSON number.
+- Timestamps are ISO 8601 UTC. `total` is a JSON number.
 
 ### Error envelope
 
@@ -378,7 +379,7 @@ Body:
 {"id": "evt_123", "type": "payment.succeeded", "data": {"order_id": "…", "amount": 250}}
 ```
 
-- `id` 1..255 chars (the dedupe key), `type` 1..100 chars, `data.order_id` uuid, `data.amount` number 0..1000000000.
+- `id` 1..255 chars (the dedupe key), `type` 1..100 chars, `data.order_id` an order id, `data.amount` number 0..1000000000.
 - `payment.succeeded`: sets `payment_status = paid`, `paid_at`, and moves a `PLACED` order to `ACCEPTED`. For a `CANCELLED` order it is recorded but the order is never marked paid: `payment_status` becomes `refund_due` and the order stays cancelled.
 - `payment.failed`: sets `payment_status = failed` when currently `pending`.
 - Any other `type` is stored with no effect.
@@ -454,7 +455,7 @@ first dispatch radius and favours batching; it never changes `total`.
 {"question": "Where is my order?", "order_id": "…"}
 ```
 
-`question` 1..500 chars; `order_id` optional uuid. → 200:
+`question` 1..500 chars; `order_id` optional order id. → 200:
 
 ```json
 {"answer": "Status: PICKED_UP. …", "order_id": "…", "status": "PICKED_UP", "eta_seconds": 412,
@@ -555,7 +556,7 @@ npm run typecheck
 npm test
 ```
 
-12 files, 70 tests. They are integration tests: vitest runs them one file at a
+12 files, 71 tests. They are integration tests: vitest runs them one file at a
 time against the real Postgres and Redis started by `npm run infra`, with no
 mocks of either. `test/helpers.ts` builds the app with short timers
 (`OFFER_TTL_MS=400`, `RIDER_OFFLINE_AFTER_MS=600`, `DISPATCH_SWEEP_MS=100`),
@@ -565,7 +566,7 @@ uses a real socket.
 
 | File | Covers |
 |---|---|
-| `test/auth.test.ts` | Missing, foreign-secret, `alg: none` and query-string tokens are 401, also when the body is invalid; a v7 or nil UUID that matches nothing is 404; the role permission matrix (a role without the route's permission is 403); cross-customer and cross-rider access is refused; no admin self-registration; register, login, duplicate email. |
+| `test/auth.test.ts` | Missing, foreign-secret, `alg: none` and query-string tokens are 401, also when the body is invalid; any well-formed id that matches nothing (ours, a UUID, a plain word, an id of another kind) is 404 and a malformed one is 400; the role permission matrix (a role without the route's permission is 403); cross-customer and cross-rider access is refused; no admin self-registration; register, login, duplicate email. |
 | `test/state-machine.test.ts` | Full legal path to `DELIVERED`; illegal jumps are 409; unpaid accept is 402; customer cancel only before `READY`; a repeat of the current status is 200 only for a role that may make the move and 409 on a finished order; cancelling a paid order leaves `refund_due`; cancel frees the rider. |
 | `test/idempotency.test.ts` | 20 parallel creates with one key give one order; same key with another body is 422; a missing or empty key is 400 and creates nothing; alias field names and numeric `total`. |
 | `test/payments.test.ts` | Valid signature accepts and pays the order; flipped digit, altered body, old timestamp and missing header are 401; a repeated event id is processed once; unknown order is 404 and does not consume the id; a payment for a cancelled order leaves `refund_due`; malformed signed event is 400. |
@@ -575,7 +576,7 @@ uses a real socket.
 | `test/support.test.ts` | Rules path: real status in the answer; slow kitchen classified as `RESTAURANT_PREP_SLOW`; another customer's order is 404; no-orders case; question length cap; `validateAnswer` guard. |
 | `test/support-llm.test.ts` | LLM path against a stub Messages API: grounded answer returns `source: "llm"`; a wrong status is discarded; the model cannot read another customer's order; three API failures open the breaker. |
 | `test/rate-limit.test.ts` | 429 in the standard envelope over budget; one budget per user; made-up tokens share the address budget; health probes exempt. |
-| `test/eval.test.ts` | Exact response shape and usable tokens; `X-Eval-Token` enforced when configured; route absent when the flag is off. |
+| `test/eval.test.ts` | Exact response shape and usable tokens; every issued id carries its kind as prefix; generated ids are unique and well-formed; `X-Eval-Token` enforced when configured; route absent when the flag is off. |
 | `test/schema.test.ts` | No column defaults; a forgotten column is a NOT NULL violation; no native enum types; exactly two CHECK constraints; partial-index predicates name only known enum values; capacity CHECK holds below the application; enum values and ranges rejected at the HTTP boundary. |
 
 ## Simulator

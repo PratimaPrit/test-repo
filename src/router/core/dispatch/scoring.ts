@@ -1,24 +1,25 @@
 import { haversine, type Point } from '../../../common_utils/geo.js';
 import type { Order } from '../../../domain_models/order.js';
 import { routeFor } from '../tracking/eta.js';
+import type { OrderId, RiderId } from '../../../common_utils/id_type.js';
 
 const BATCH_PICKUP_M = 500;
 const BATCH_DROPOFF_M = 3000;
 const DETOUR_WEIGHT = 0.5;
 
 export interface Candidate {
-  riderId: string;
+  riderId: RiderId;
   position: Point;
   distM: number;
   activeOrders: readonly Order[];
 }
 
 export interface Ranked {
-  riderId: string;
+  riderId: RiderId;
   distM: number;
   // metres-equivalent; lower is better
   cost: number;
-  batchedWith: string | null;
+  batchedWith: OrderId | null;
 }
 
 export const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));

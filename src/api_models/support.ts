@@ -1,10 +1,10 @@
 import { Type, type Static } from 'typebox';
 import { ANSWER_SOURCES, DELAY_REASONS, ORDER_STATUSES, SUPPORT_INTENTS } from '../common_enums/enums.js';
-import { literalUnion, Nullable, Uuid } from './common.js';
+import { literalUnion, Nullable, OrderIdSchema } from './common.js';
 
 export const SupportAskRequest = Type.Object({
   question: Type.String({ minLength: 1, maxLength: 500 }),
-  order_id: Type.Optional(Uuid),
+  order_id: Type.Optional(OrderIdSchema),
 });
 
 const StageSeconds = Nullable(Type.Integer());
@@ -28,7 +28,7 @@ export type DelayAnalysis = Static<typeof DelayAnalysis>;
 
 export const SupportAskResponse = Type.Object({
   answer: Type.String(),
-  order_id: Nullable(Uuid),
+  order_id: Nullable(OrderIdSchema),
   status: Nullable(literalUnion(ORDER_STATUSES)),
   eta_seconds: Nullable(Type.Integer()),
   intent: literalUnion(SUPPORT_INTENTS),

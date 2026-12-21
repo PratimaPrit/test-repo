@@ -1,8 +1,7 @@
 import { Type } from 'typebox';
-import { PointSchema, Uuid } from './common.js';
+import { CustomerIdSchema, PointSchema, RestaurantIdSchema, RiderIdSchema } from './common.js';
 
 const Count = Type.Optional(Type.Integer({ minimum: 0, maximum: 1000 }));
-const Credential = Type.Object({ id: Uuid, token: Type.String() });
 
 export const EvalActorsRequest = Type.Object({
   riders: Count,
@@ -13,7 +12,7 @@ export const EvalActorsRequest = Type.Object({
 });
 
 export const EvalActorsResponse = Type.Object({
-  riders: Type.Array(Type.Object({ id: Uuid, token: Type.String(), capacity: Type.Integer() })),
-  restaurants: Type.Array(Credential),
-  customers: Type.Array(Credential),
+  riders: Type.Array(Type.Object({ id: RiderIdSchema, token: Type.String(), capacity: Type.Integer() })),
+  restaurants: Type.Array(Type.Object({ id: RestaurantIdSchema, token: Type.String() })),
+  customers: Type.Array(Type.Object({ id: CustomerIdSchema, token: Type.String() })),
 });

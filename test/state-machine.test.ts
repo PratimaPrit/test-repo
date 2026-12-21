@@ -1,12 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { RiderId } from '../src/common_utils/id_type.js';
 import { riders } from '../src/drizzle_models/schema/index.js';
 import { startTestApp, type Actors, type ErrorReply, type TestApp } from './helpers.js';
 
 describe('order state machine', () => {
   let t: TestApp;
   let a: Actors;
-  const activeCount = async (riderId: string) =>
+  const activeCount = async (riderId: RiderId) =>
     (await t.state.store.conn.select().from(riders).where(eq(riders.userId, riderId)))[0].activeCount;
 
   beforeAll(async () => {

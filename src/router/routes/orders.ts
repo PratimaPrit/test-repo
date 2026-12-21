@@ -1,6 +1,6 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import type { FastifyRequest } from 'fastify';
-import { AUTH_ERRORS, BEARER, IdParams, withErrors } from '../../api_models/common.js';
+import { AUTH_ERRORS, BEARER, OrderIdParams, withErrors } from '../../api_models/common.js';
 import { IdempotencyHeaders, OrderCreateRequest, OrderResponse, OrderStatusUpdateRequest } from '../../api_models/orders.js';
 import type { Flow } from '../../common_enums/flow.js';
 import { createOrder, getOrderFor, transition, viewOf } from '../core/orders.js';
@@ -76,7 +76,7 @@ export const server =
           tags,
           operationId: 'OrdersRetrieve' satisfies Flow, summary: 'Read an order with its live ETA',
           security: BEARER,
-          params: IdParams,
+          params: OrderIdParams,
           response: withErrors({ 200: OrderResponse }, [...AUTH_ERRORS, 'VALIDATION_ERROR', 'ORDER_NOT_FOUND']),
         },
       },
@@ -99,7 +99,7 @@ export const server =
           tags,
           operationId: 'OrdersStatusUpdate' satisfies Flow, summary: 'Move an order through its state machine',
           security: BEARER,
-          params: IdParams,
+          params: OrderIdParams,
           body: OrderStatusUpdateRequest,
           response: withErrors({ 200: OrderResponse }, [
             ...AUTH_ERRORS,

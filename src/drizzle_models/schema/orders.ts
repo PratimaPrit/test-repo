@@ -9,12 +9,11 @@ import {
   pgTable,
   text,
   uniqueIndex,
-  uuid,
   type AnyPgColumn,
 } from 'drizzle-orm/pg-core';
 import type { ActorRole, OrderStatus, PaymentStatus } from '../../common_enums/enums.js';
 import type { OrderItem } from '../../common_types/orders.js';
-import { instant, money } from './columns.js';
+import { idOf, instant, money } from './columns.js';
 import { users } from './users.js';
 
 // Each predicate is written once and shared by the partial index and the queries that must hit it.
@@ -26,14 +25,14 @@ const active = (t: { status: AnyPgColumn }): SQL => sql`${t.status} IN ('READY',
 export const orders = pgTable(
   'orders',
   {
-    id: uuid('id').primaryKey(),
-    customerId: uuid('customer_id')
+    id: idOf<'order'>('id').primaryKey(),
+    customerId: idOf<'customer'>('customer_id')
       .notNull()
       .references(() => users.id),
-    restaurantId: uuid('restaurant_id')
+    restaurantId: idOf<'restaurant'>('restaurant_id')
       .notNull()
       .references(() => users.id),
-    riderId: uuid('rider_id').references(() => users.id),
+    riderId: idOf<'rider'>('rider_id').references(() => users.id),
     status: text('status').$type<OrderStatus>().notNull(),
     paymentStatus: text('payment_status').$type<PaymentStatus>().notNull(),
     items: jsonb('items').$type<OrderItem[]>().notNull(),
@@ -44,7 +43,7 @@ export const orders = pgTable(
     dropoffLng: doublePrecision('dropoff_lng').notNull(),
     idempotencyKey: text('idempotency_key').notNull(),
     requestHash: text('request_hash').notNull(),
-    batchId: uuid('batch_id'),
+    batchId: idOf<'batch'>('batch_id'),
     dispatchRound: integer('dispatch_round').notNull(),
     surgeRatio: numeric('surge_ratio', { precision: 6, scale: 2, mode: 'number' }),
     promisedAt: instant('promised_at').notNull(),

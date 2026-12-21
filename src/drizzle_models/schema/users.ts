@@ -1,9 +1,9 @@
-import { boolean, doublePrecision, pgTable, text, uuid } from 'drizzle-orm/pg-core';
+import { boolean, doublePrecision, pgTable, text } from 'drizzle-orm/pg-core';
 import type { Role } from '../../common_enums/enums.js';
-import { instant } from './columns.js';
+import { idOf, instant } from './columns.js';
 
 export const users = pgTable('users', {
-  id: uuid('id').primaryKey(),
+  id: idOf<Role>('id').primaryKey(),
   role: text('role').$type<Role>().notNull(),
   name: text('name').notNull(),
   email: text('email').unique('users_email_unique'),

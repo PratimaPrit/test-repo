@@ -1,13 +1,14 @@
 import { Queue } from 'bullmq';
 import type { RedisClient } from '../redis_interface/index.js';
+import type { OfferId, OrderId } from '../common_utils/id_type.js';
 
 export const QUEUE_NAME = 'dispatch';
 export const QUEUE_PREFIX = 'tomato';
 export const JOB_ATTEMPTS = 3;
 
 export interface JobPayloads {
-  dispatch: { orderId: string };
-  'offer-expire': { offerId: string; orderId: string };
+  dispatch: { orderId: OrderId };
+  'offer-expire': { offerId: OfferId; orderId: OrderId };
 }
 export type JobName = keyof JobPayloads;
 export type DispatchJob = { [N in JobName]: { name: N; data: JobPayloads[N] } }[JobName];
@@ -21,8 +22,8 @@ export interface QueueCounts {
 // The producer side: what the rest of the application may ask the scheduler to do.
 export interface DispatchQueue {
   readonly connection: RedisClient;
-  requestDispatch(orderId: string): Promise<void>;
-  scheduleExpiry(offerId: string, orderId: string, delayMs: number): Promise<void>;
+  requestDispatch(orderId: OrderId): Promise<void>;
+  scheduleExpiry(offerId: OfferId, orderId: OrderId, delayMs: number): Promise<void>;
   counts(): Promise<QueueCounts>;
   close(): Promise<void>;
 }

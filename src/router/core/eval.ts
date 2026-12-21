@@ -1,6 +1,5 @@
-import { randomUUID } from 'node:crypto';
 import { randomPointNear, type Point } from '../../common_utils/geo.js';
-import type { UserActor } from '../../domain_models/actor.js';
+import { generateId, type UserId } from '../../common_utils/id_type.js';
 import { insertRiders } from '../../storage_impl/riders.js';
 import { insertUsers } from '../../storage_impl/users.js';
 import type { AppState } from '../routes/app.js';
@@ -17,7 +16,9 @@ export interface ActorCounts {
   riderCapacity: number;
 }
 
-interface Spawned<R extends EvalRole> extends UserActor<R> {
+interface Spawned<R extends EvalRole> {
+  id: UserId<R>;
+  role: R;
   point: Point;
 }
 
@@ -28,7 +29,7 @@ export interface CreatedActors {
 }
 
 function spawn<R extends EvalRole>(role: R, count: number, near: Point): Spawned<R>[] {
-  return Array.from({ length: count }, () => ({ id: randomUUID(), role, point: randomPointNear(near, SPREAD_M[role]) }));
+  return Array.from({ length: count }, () => ({ id: generateId(role), role, point: randomPointNear(near, SPREAD_M[role]) }));
 }
 
 export async function createActors(state: Pick<AppState, 'store' | 'locations'>, counts: ActorCounts): Promise<CreatedActors> {
@@ -45,7 +46,7 @@ export async function createActors(state: Pick<AppState, 'store' | 'locations'>,
       everyone.map((actor) => ({
         id: actor.id,
         role: actor.role,
-        name: `Eval ${actor.role} ${actor.id.slice(0, 8)}`,
+        name: `Eval ${actor.role} ${actor.id.slice(-6)}`,
         email: null,
         passwordHash: null,
         location: actor.point,

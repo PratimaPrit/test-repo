@@ -1,9 +1,10 @@
 import type { Role } from '../common_enums/enums.js';
 import type { Point } from '../common_utils/geo.js';
+import type { UserId } from '../common_utils/id_type.js';
 import type * as storage from '../drizzle_models/schema/users.js';
 
 export interface User<R extends Role = Role> {
-  id: string;
+  id: UserId<R>;
   role: R;
   name: string;
   email: string | null;

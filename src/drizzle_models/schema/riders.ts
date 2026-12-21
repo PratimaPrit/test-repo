@@ -1,11 +1,12 @@
 import { sql } from 'drizzle-orm';
-import { check, integer, pgTable, uuid } from 'drizzle-orm/pg-core';
+import { check, integer, pgTable } from 'drizzle-orm/pg-core';
+import { idOf } from './columns.js';
 import { users } from './users.js';
 
 export const riders = pgTable(
   'riders',
   {
-    userId: uuid('user_id')
+    userId: idOf<'rider'>('user_id')
       .primaryKey()
       .references(() => users.id),
     capacity: integer('capacity').notNull(),

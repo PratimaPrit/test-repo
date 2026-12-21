@@ -1,9 +1,8 @@
 import type { Role } from '../common_enums/enums.js';
+import type { UserId } from '../common_utils/id_type.js';
 
-export interface UserActor<R extends Role = Role> {
-  readonly id: string;
-  readonly role: R;
-}
+// One shape per role, so checking `actor.role` also narrows `actor.id` to that role's kind of id.
+export type UserActor<R extends Role = Role> = { [K in R]: { readonly id: UserId<K>; readonly role: K } }[R];
 
 export interface SystemActor {
   readonly id: null;

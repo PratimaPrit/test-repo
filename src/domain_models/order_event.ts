@@ -1,10 +1,11 @@
 import type { OrderEventType, OrderStatus } from '../common_enums/enums.js';
+import type { OrderId } from '../common_utils/id_type.js';
 import type * as storage from '../drizzle_models/schema/order_events.js';
 import type { Actor } from './actor.js';
 
 // One audit-trail entry: who did what to an order.
 export interface OrderEventNew {
-  orderId: string;
+  orderId: OrderId;
   type: OrderEventType;
   actor: Actor;
   from?: OrderStatus;

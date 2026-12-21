@@ -1,5 +1,6 @@
 import { createSigner, createVerifier } from 'fast-jwt';
 import type { Role } from '../../common_enums/enums.js';
+import type { UserId } from '../../common_utils/id_type.js';
 import type { Settings } from '../configs/settings.js';
 
 const ISSUER = 'tomato-live';
@@ -7,7 +8,7 @@ const AUDIENCE = 'tomato-api';
 const TOKEN_TTL = '24h';
 
 export interface AuthToken {
-  sub: string;
+  sub: UserId;
   role: Role;
 }
 

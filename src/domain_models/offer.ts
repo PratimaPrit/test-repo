@@ -1,14 +1,15 @@
 import type { OfferStatus } from '../common_enums/enums.js';
+import type { OfferId, OrderId, RiderId } from '../common_utils/id_type.js';
 import type { Order } from './order.js';
 
 export interface Offer {
-  id: string;
-  orderId: string;
-  riderId: string;
+  id: OfferId;
+  orderId: OrderId;
+  riderId: RiderId;
   status: OfferStatus;
   round: number;
   distanceM: number;
-  batchedWith: string | null;
+  batchedWith: OrderId | null;
   createdAt: Date;
   expiresAt: Date;
   respondedAt: Date | null;

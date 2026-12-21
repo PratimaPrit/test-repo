@@ -1,6 +1,16 @@
 import { Type, type Static } from 'typebox';
 import { ORDER_STATUSES, PAYMENT_STATUSES } from '../common_enums/enums.js';
-import { IsoTime, literalUnion, Nullable, PointSchema, Uuid } from './common.js';
+import {
+  BatchIdSchema,
+  CustomerIdSchema,
+  IsoTime,
+  literalUnion,
+  Nullable,
+  OrderIdSchema,
+  PointSchema,
+  RestaurantIdSchema,
+  RiderIdSchema,
+} from './common.js';
 
 const ItemRequest = Type.Object({
   name: Type.Optional(Type.String({ maxLength: 120 })),
@@ -9,7 +19,7 @@ const ItemRequest = Type.Object({
 });
 
 export const OrderCreateRequest = Type.Object({
-  restaurant_id: Uuid,
+  restaurant_id: RestaurantIdSchema,
   items: Type.Optional(Type.Array(ItemRequest, { maxItems: 100 })),
   total: Type.Optional(Type.Number({ minimum: 0, maximum: 1_000_000_000 })),
   dropoff: Type.Optional(PointSchema),
@@ -30,19 +40,19 @@ export const OrderStatusUpdateRequest = Type.Object({
 });
 
 export const OrderResponse = Type.Object({
-  id: Uuid,
+  id: OrderIdSchema,
   status: literalUnion(ORDER_STATUSES),
   total: Type.Number(),
-  customer_id: Uuid,
-  restaurant_id: Uuid,
-  rider_id: Nullable(Uuid),
+  customer_id: CustomerIdSchema,
+  restaurant_id: RestaurantIdSchema,
+  rider_id: Nullable(RiderIdSchema),
   items: Type.Array(
     Type.Object({ name: Type.Optional(Type.String()), quantity: Type.Integer(), price: Type.Number() }),
   ),
   payment_status: literalUnion(PAYMENT_STATUSES),
   pickup: PointSchema,
   dropoff: PointSchema,
-  batch_id: Nullable(Uuid),
+  batch_id: Nullable(BatchIdSchema),
   eta_seconds: Nullable(Type.Integer()),
   eta_at: Nullable(IsoTime),
   promised_at: IsoTime,

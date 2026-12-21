@@ -2,6 +2,7 @@ import { and, asc, between, count, desc, eq, gte, inArray, ne, notExists, sql } 
 import type { ActorRole, EnteredOrderStatus, OrderStatus } from '../../common_enums/enums.js';
 import { now, nowPlusSeconds, type Connection, type Transaction } from '../lib.js';
 import { offerPending, offers, orderActive, orders, orderWaiting, type OrderNew, type Order } from '../schema/index.js';
+import type { BatchId, CustomerId, OrderId, RiderId } from '../../common_utils/id_type.js';
 
 const ENTERED_AT = {
   ACCEPTED: 'acceptedAt',
@@ -34,17 +35,17 @@ export async function insertOrder(tx: Transaction, order: OrderNew, promisedInSe
   return row;
 }
 
-export async function findOrder(conn: Connection, orderId: string): Promise<Order | undefined> {
+export async function findOrder(conn: Connection, orderId: OrderId): Promise<Order | undefined> {
   const [row] = await conn.select().from(orders).where(eq(orders.id, orderId));
   return row;
 }
 
-export async function lockOrder(tx: Transaction, orderId: string): Promise<Order | undefined> {
+export async function lockOrder(tx: Transaction, orderId: OrderId): Promise<Order | undefined> {
   const [row] = await tx.select().from(orders).where(eq(orders.id, orderId)).for('update');
   return row;
 }
 
-export async function findOrderByIdempotencyKey(conn: Connection, customerId: string, key: string): Promise<Order | undefined> {
+export async function findOrderByIdempotencyKey(conn: Connection, customerId: CustomerId, key: string): Promise<Order | undefined> {
   const [row] = await conn
     .select()
     .from(orders)
@@ -52,7 +53,7 @@ export async function findOrderByIdempotencyKey(conn: Connection, customerId: st
   return row;
 }
 
-export async function setOrderStatus(tx: Transaction, orderId: string, status: EnteredOrderStatus, cancellation?: Cancellation): Promise<Order> {
+export async function setOrderStatus(tx: Transaction, orderId: OrderId, status: EnteredOrderStatus, cancellation?: Cancellation): Promise<Order> {
   const [row] = await tx
     .update(orders)
     .set({
@@ -67,7 +68,7 @@ export async function setOrderStatus(tx: Transaction, orderId: string, status: E
   return row;
 }
 
-export async function markOrderPaid(tx: Transaction, orderId: string): Promise<Order> {
+export async function markOrderPaid(tx: Transaction, orderId: OrderId): Promise<Order> {
   const [row] = await tx
     .update(orders)
     .set({ paymentStatus: 'paid', paidAt: now, updatedAt: now })
@@ -77,21 +78,21 @@ export async function markOrderPaid(tx: Transaction, orderId: string): Promise<O
 }
 
 // Money arrived for an order that will not be fulfilled. paid_at keeps the first time money was received.
-export async function markOrderRefundDue(tx: Transaction, orderId: string): Promise<void> {
+export async function markOrderRefundDue(tx: Transaction, orderId: OrderId): Promise<void> {
   await tx
     .update(orders)
     .set({ paymentStatus: 'refund_due', paidAt: sql`coalesce(${orders.paidAt}, now())`, updatedAt: now })
     .where(eq(orders.id, orderId));
 }
 
-export async function markOrderPaymentFailed(tx: Transaction, orderId: string): Promise<void> {
+export async function markOrderPaymentFailed(tx: Transaction, orderId: OrderId): Promise<void> {
   await tx
     .update(orders)
     .set({ paymentStatus: 'failed', updatedAt: now })
     .where(and(eq(orders.id, orderId), eq(orders.paymentStatus, 'pending')));
 }
 
-export async function assignRider(tx: Transaction, orderId: string, riderId: string): Promise<Order> {
+export async function assignRider(tx: Transaction, orderId: OrderId, riderId: RiderId): Promise<Order> {
   const [row] = await tx
     .update(orders)
     .set({ riderId, assignedAt: now, updatedAt: now })
@@ -100,25 +101,25 @@ export async function assignRider(tx: Transaction, orderId: string, riderId: str
   return row;
 }
 
-export async function setBatch(tx: Transaction, orderIds: readonly string[], batchId: string): Promise<void> {
+export async function setBatch(tx: Transaction, orderIds: readonly OrderId[], batchId: BatchId): Promise<void> {
   await tx
     .update(orders)
     .set({ batchId, updatedAt: now })
     .where(inArray(orders.id, [...orderIds]));
 }
 
-export async function recordSurge(conn: Connection, orderId: string, ratio: number): Promise<void> {
+export async function recordSurge(conn: Connection, orderId: OrderId, ratio: number): Promise<void> {
   await conn.update(orders).set({ surgeRatio: ratio }).where(eq(orders.id, orderId));
 }
 
-export async function advanceDispatchRound(conn: Connection, orderId: string, fromRound: number): Promise<void> {
+export async function advanceDispatchRound(conn: Connection, orderId: OrderId, fromRound: number): Promise<void> {
   await conn
     .update(orders)
     .set({ dispatchRound: fromRound + 1 })
     .where(and(eq(orders.id, orderId), eq(orders.dispatchRound, fromRound)));
 }
 
-export function findActiveOrdersOfRiders(conn: Connection, riderIds: readonly string[]): Promise<Order[]> {
+export function findActiveOrdersOfRiders(conn: Connection, riderIds: readonly RiderId[]): Promise<Order[]> {
   return conn
     .select()
     .from(orders)
@@ -126,9 +127,9 @@ export function findActiveOrdersOfRiders(conn: Connection, riderIds: readonly st
     .orderBy(asc(orders.assignedAt));
 }
 
-export const findActiveOrdersOfRider = (conn: Connection, riderId: string) => findActiveOrdersOfRiders(conn, [riderId]);
+export const findActiveOrdersOfRider = (conn: Connection, riderId: RiderId) => findActiveOrdersOfRiders(conn, [riderId]);
 
-export async function findOtherActiveOrderIds(conn: Connection, riderId: string, exceptOrderId: string): Promise<string[]> {
+export async function findOtherActiveOrderIds(conn: Connection, riderId: RiderId, exceptOrderId: OrderId): Promise<OrderId[]> {
   const rows = await conn
     .select({ id: orders.id })
     .from(orders)
@@ -137,7 +138,7 @@ export async function findOtherActiveOrderIds(conn: Connection, riderId: string,
 }
 
 // Orders that need a dispatch attempt, oldest first: ready, unassigned and with no offer currently out.
-export async function findUndispatchedOrderIds(conn: Connection, limit: number): Promise<string[]> {
+export async function findUndispatchedOrderIds(conn: Connection, limit: number): Promise<OrderId[]> {
   const offerOut = conn
     .select({ id: offers.id })
     .from(offers)
@@ -161,7 +162,7 @@ export async function countWaitingOrders(conn: Connection, box?: Box): Promise<n
   return row.n;
 }
 
-export function findRecentOrdersOfCustomer(conn: Connection, customerId: string, limit: number): Promise<Order[]> {
+export function findRecentOrdersOfCustomer(conn: Connection, customerId: CustomerId, limit: number): Promise<Order[]> {
   return conn
     .select()
     .from(orders)

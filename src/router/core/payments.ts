@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import type { IncomingWebhookEvent } from '../../api_models/payments.js';
 import { SYSTEM, type UserActor } from '../../domain_models/actor.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
@@ -7,6 +6,7 @@ import { findOrder, lockOrder, markOrderPaid, markOrderPaymentFailed, markOrderR
 import { recordPaymentEvent } from '../../storage_impl/payment_events.js';
 import type { AppState } from '../routes/app.js';
 import { applyTransition } from './orders.js';
+import { generateId, type OrderId } from '../../common_utils/id_type.js';
 
 export type WebhookOutcome = 'processed' | 'duplicate';
 
@@ -48,10 +48,10 @@ export function handleEvent(state: Pick<AppState, 'store'>, event: IncomingWebho
   });
 }
 
-export async function mockSuccessEvent(state: Pick<AppState, 'store'>, orderId: string, actor: UserActor): Promise<IncomingWebhookEvent> {
+export async function mockSuccessEvent(state: Pick<AppState, 'store'>, orderId: OrderId, actor: UserActor): Promise<IncomingWebhookEvent> {
   const order = await findOrder(state.store.conn, orderId);
   if (!order || (actor.role !== 'admin' && order.customerId !== actor.id)) {
     throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
   }
-  return { id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { order_id: order.id, amount: order.total } };
+  return { id: generateId('evt'), type: 'payment.succeeded', data: { order_id: order.id, amount: order.total } };
 }

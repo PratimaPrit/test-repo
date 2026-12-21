@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { generateId, type OfferId, type OrderId, type UserId } from '../src/common_utils/id_type.js';
 import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
 import { mkApp } from '../src/router/lib.js';
@@ -40,19 +41,19 @@ export async function waitFor<T>(probe: () => Promise<T | undefined | null | fal
   }
 }
 
-export interface Credential {
-  id: string;
+export interface Credential<R extends Role = Role> {
+  id: UserId<R>;
   token: string;
   // centre of the area this actor was created in; tests use distant areas to stay out of each other's dispatch radius
   near: Point;
 }
-export interface RiderCredential extends Credential {
+export interface RiderCredential extends Credential<'rider'> {
   capacity: number;
 }
 export interface Actors {
   riders: RiderCredential[];
-  restaurants: Credential[];
-  customers: Credential[];
+  restaurants: Credential<'restaurant'>[];
+  customers: Credential<'customer'>[];
 }
 
 export interface Reply<T> {
@@ -66,13 +67,13 @@ export interface ErrorReply {
 }
 
 export interface Offer {
-  offer_id: string;
-  order_id: string;
+  offer_id: OfferId;
+  order_id: OrderId;
   expires_at: string;
   distance_m: number;
   pickup: Point;
   dropoff: Point;
-  batched_with: string | null;
+  batched_with: OrderId | null;
 }
 
 interface CallOptions {
@@ -86,18 +87,18 @@ export interface TestApp {
   state: OwnedAppState;
   call<T = any>(method: 'GET' | 'POST', url: string, options?: CallOptions): Promise<Reply<T>>;
   actors(counts: Partial<Record<'riders' | 'restaurants' | 'customers', number>>, options?: { capacity?: number; near?: Point }): Promise<Actors>;
-  token(role: Role, id?: string): string;
+  token(role: Role, id?: UserId): string;
   webhook(event: object, options?: { timestamp?: number; signature?: string }): Promise<Reply<any>>;
   placeOrder(customer: Credential, restaurant: Credential, options?: { dropoff?: Point; key?: string }): Promise<OrderResponse>;
   pay(order: Pick<OrderResponse, 'id' | 'total'>): Promise<Reply<any>>;
-  setStatus(actor: Credential, orderId: string, status: OrderStatus | string, reason?: string): Promise<Reply<any>>;
+  setStatus(actor: Credential, orderId: OrderId, status: OrderStatus | string, reason?: string): Promise<Reply<any>>;
   paidOrder(customer: Credential, restaurant: Credential, options?: { dropoff?: Point }): Promise<OrderResponse>;
   paidReadyOrder(customer: Credential, restaurant: Credential, options?: { dropoff?: Point }): Promise<OrderResponse>;
   ping(rider: Credential, at: Point): Promise<Reply<any>>;
   offers(rider: Credential): Promise<Offer[]>;
-  accept(rider: Credential, offerId: string): Promise<Reply<any>>;
+  accept(rider: Credential, offerId: OfferId): Promise<Reply<any>>;
   // waits for an offer, accepts it and returns it
-  takeOffer(rider: Credential, orderId: string): Promise<Offer>;
+  takeOffer(rider: Credential, orderId: OrderId): Promise<Offer>;
   listen(): Promise<string>;
   close(): Promise<void>;
 }
@@ -145,11 +146,11 @@ export async function startTestApp(overrides: SettingsInput = {}, { workers = tr
 
     async actors(counts, { capacity = 2, near = NEAR } = {}) {
       const { body } = await t.call<Actors>('POST', '/api/eval/actors', { body: { ...counts, near, rider_capacity: capacity } });
-      const placed = <C extends { id: string; token: string }>(actor: C) => ({ ...actor, near });
+      const placed = <C extends { id: UserId; token: string }>(actor: C) => ({ ...actor, near });
       return { riders: body.riders.map(placed), restaurants: body.restaurants.map(placed), customers: body.customers.map(placed) };
     },
 
-    token: (role, id = randomUUID()) => state.jwt.generate({ sub: id, role }),
+    token: (role, id = generateId(role)) => state.jwt.generate({ sub: id, role }),
 
     async webhook(event, { timestamp = Math.floor(Date.now() / 1000), signature } = {}) {
       const payload = JSON.stringify(event);

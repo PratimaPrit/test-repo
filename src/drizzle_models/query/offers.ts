@@ -2,6 +2,7 @@ import { and, asc, count, eq, getTableColumns, inArray, sql } from 'drizzle-orm'
 import type { OfferStatus } from '../../common_enums/enums.js';
 import { now, nowPlusSeconds, type Connection, type Transaction } from '../lib.js';
 import { offerPending, offers, orders, type OfferNew, type Offer, type Order } from '../schema/index.js';
+import type { OfferId, OrderId, RiderId } from '../../common_utils/id_type.js';
 
 const isDue = sql<boolean>`${offers.expiresAt} <= now()`;
 
@@ -18,12 +19,12 @@ export async function insertOffer(tx: Transaction, offer: OfferNew, ttlMs: numbe
   return row;
 }
 
-export async function findOffer(conn: Connection, offerId: string): Promise<Offer | undefined> {
+export async function findOffer(conn: Connection, offerId: OfferId): Promise<Offer | undefined> {
   const [row] = await conn.select().from(offers).where(eq(offers.id, offerId));
   return row;
 }
 
-export async function lockOffer(tx: Transaction, offerId: string): Promise<LockedOffer> {
+export async function lockOffer(tx: Transaction, offerId: OfferId): Promise<LockedOffer> {
   const [row] = await tx
     .select({ ...getTableColumns(offers), due: isDue })
     .from(offers)
@@ -32,7 +33,7 @@ export async function lockOffer(tx: Transaction, offerId: string): Promise<Locke
   return row;
 }
 
-export async function hasPendingOffer(conn: Connection, orderId: string, riderId?: string): Promise<boolean> {
+export async function hasPendingOffer(conn: Connection, orderId: OrderId, riderId?: RiderId): Promise<boolean> {
   const rows = await conn
     .select({ id: offers.id })
     .from(offers)
@@ -41,7 +42,7 @@ export async function hasPendingOffer(conn: Connection, orderId: string, riderId
   return rows.length > 0;
 }
 
-export async function roundHasOffers(conn: Connection, orderId: string, round: number): Promise<boolean> {
+export async function roundHasOffers(conn: Connection, orderId: OrderId, round: number): Promise<boolean> {
   const rows = await conn
     .select({ id: offers.id })
     .from(offers)
@@ -50,12 +51,12 @@ export async function roundHasOffers(conn: Connection, orderId: string, round: n
   return rows.length > 0;
 }
 
-export async function resolveOffer(tx: Transaction, offerId: string, status: Exclude<OfferStatus, 'PENDING'>): Promise<void> {
+export async function resolveOffer(tx: Transaction, offerId: OfferId, status: Exclude<OfferStatus, 'PENDING'>): Promise<void> {
   await tx.update(offers).set({ status, respondedAt: now }).where(eq(offers.id, offerId));
 }
 
 // 'due' expires only what the database clock says has lapsed; 'force' is for a rider that went offline.
-export async function expirePendingOffer(tx: Transaction, offerId: string, mode: 'due' | 'force'): Promise<Offer | undefined> {
+export async function expirePendingOffer(tx: Transaction, offerId: OfferId, mode: 'due' | 'force'): Promise<Offer | undefined> {
   const [row] = await tx
     .update(offers)
     .set({ status: 'EXPIRED', respondedAt: now })
@@ -64,7 +65,7 @@ export async function expirePendingOffer(tx: Transaction, offerId: string, mode:
   return row;
 }
 
-export function cancelPendingOffers(tx: Transaction, orderId: string): Promise<Offer[]> {
+export function cancelPendingOffers(tx: Transaction, orderId: OrderId): Promise<Offer[]> {
   return tx
     .update(offers)
     .set({ status: 'CANCELLED', respondedAt: now })
@@ -82,14 +83,14 @@ export function findDuePendingOffers(conn: Connection, limit: number): Promise<O
     .limit(limit);
 }
 
-export function findPendingOffersOfRider(conn: Connection, riderId: string): Promise<OfferRef[]> {
+export function findPendingOffersOfRider(conn: Connection, riderId: RiderId): Promise<OfferRef[]> {
   return conn
     .select({ id: offers.id, orderId: offers.orderId })
     .from(offers)
     .where(and(eq(offers.riderId, riderId), offerPending));
 }
 
-export function findOpenOffersOfRider(conn: Connection, riderId: string): Promise<{ offer: Offer; order: Order }[]> {
+export function findOpenOffersOfRider(conn: Connection, riderId: RiderId): Promise<{ offer: Offer; order: Order }[]> {
   return conn
     .select({ offer: offers, order: orders })
     .from(offers)
@@ -98,7 +99,7 @@ export function findOpenOffersOfRider(conn: Connection, riderId: string): Promis
     .orderBy(asc(offers.createdAt));
 }
 
-export async function countPendingOffersOfRider(conn: Connection, riderId: string): Promise<number> {
+export async function countPendingOffersOfRider(conn: Connection, riderId: RiderId): Promise<number> {
   const [row] = await conn
     .select({ n: count() })
     .from(offers)
@@ -106,7 +107,7 @@ export async function countPendingOffersOfRider(conn: Connection, riderId: strin
   return row.n;
 }
 
-export async function countExpiredOffers(conn: Connection, orderIds: readonly string[]): Promise<Map<string, number>> {
+export async function countExpiredOffers(conn: Connection, orderIds: readonly OrderId[]): Promise<Map<OrderId, number>> {
   if (orderIds.length === 0) return new Map();
   const rows = await conn
     .select({ orderId: offers.orderId, n: count() })

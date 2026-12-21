@@ -1,6 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { now, type Connection } from '../lib.js';
 import { users, type UserNew, type User } from '../schema/index.js';
+import type { UserId } from '../../common_utils/id_type.js';
 
 // 9 bound parameters per row; stays far below the 65535-parameter protocol limit
 const INSERT_CHUNK = 1000;
@@ -27,7 +28,7 @@ export async function upsertAdmin(conn: Connection, admin: UserNew & { role: 'ad
     .onConflictDoUpdate({ target: users.email, set: { passwordHash: admin.passwordHash, role: admin.role } });
 }
 
-export async function findUser(conn: Connection, id: string): Promise<User | undefined> {
+export async function findUser(conn: Connection, id: UserId): Promise<User | undefined> {
   const [row] = await conn.select().from(users).where(eq(users.id, id));
   return row;
 }

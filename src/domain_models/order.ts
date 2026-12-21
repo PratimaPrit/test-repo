@@ -1,15 +1,16 @@
 import type { ActorRole, OrderStatus, PaymentStatus } from '../common_enums/enums.js';
 import type { OrderItem } from '../common_types/orders.js';
 import type { Point } from '../common_utils/geo.js';
+import type { BatchId, CustomerId, OrderId, RestaurantId, RiderId } from '../common_utils/id_type.js';
 import type * as storage from '../drizzle_models/schema/orders.js';
 
 export type { OrderItem };
 
 export interface Order {
-  id: string;
-  customerId: string;
-  restaurantId: string;
-  riderId: string | null;
+  id: OrderId;
+  customerId: CustomerId;
+  restaurantId: RestaurantId;
+  riderId: RiderId | null;
   status: OrderStatus;
   paymentStatus: PaymentStatus;
   items: OrderItem[];
@@ -18,7 +19,7 @@ export interface Order {
   dropoff: Point;
   idempotencyKey: string;
   requestHash: string;
-  batchId: string | null;
+  batchId: BatchId | null;
   dispatchRound: number;
   surgeRatio: number | null;
   promisedAt: Date;
@@ -37,9 +38,9 @@ export interface Order {
 
 // What core must decide to place an order. Everything else on the row is set by later transitions.
 export interface OrderNew {
-  id: string;
-  customerId: string;
-  restaurantId: string;
+  id: OrderId;
+  customerId: CustomerId;
+  restaurantId: RestaurantId;
   items: OrderItem[];
   total: number;
   pickup: Point;

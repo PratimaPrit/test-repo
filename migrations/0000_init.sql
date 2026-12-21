@@ -1,5 +1,5 @@
 CREATE TABLE "users" (
-	"id" uuid PRIMARY KEY NOT NULL,
+	"id" varchar(64) PRIMARY KEY NOT NULL,
 	"role" text NOT NULL,
 	"name" text NOT NULL,
 	"email" text,
@@ -12,7 +12,7 @@ CREATE TABLE "users" (
 );
 --> statement-breakpoint
 CREATE TABLE "riders" (
-	"user_id" uuid PRIMARY KEY NOT NULL,
+	"user_id" varchar(64) PRIMARY KEY NOT NULL,
 	"capacity" integer NOT NULL,
 	"active_count" integer NOT NULL,
 	"reserved_count" integer NOT NULL,
@@ -20,10 +20,10 @@ CREATE TABLE "riders" (
 );
 --> statement-breakpoint
 CREATE TABLE "orders" (
-	"id" uuid PRIMARY KEY NOT NULL,
-	"customer_id" uuid NOT NULL,
-	"restaurant_id" uuid NOT NULL,
-	"rider_id" uuid,
+	"id" varchar(64) PRIMARY KEY NOT NULL,
+	"customer_id" varchar(64) NOT NULL,
+	"restaurant_id" varchar(64) NOT NULL,
+	"rider_id" varchar(64),
 	"status" text NOT NULL,
 	"payment_status" text NOT NULL,
 	"items" jsonb NOT NULL,
@@ -34,7 +34,7 @@ CREATE TABLE "orders" (
 	"dropoff_lng" double precision NOT NULL,
 	"idempotency_key" text NOT NULL,
 	"request_hash" text NOT NULL,
-	"batch_id" uuid,
+	"batch_id" varchar(64),
 	"dispatch_round" integer NOT NULL,
 	"surge_ratio" numeric(6, 2),
 	"promised_at" timestamp with time zone NOT NULL,
@@ -53,13 +53,13 @@ CREATE TABLE "orders" (
 );
 --> statement-breakpoint
 CREATE TABLE "offers" (
-	"id" uuid PRIMARY KEY NOT NULL,
-	"order_id" uuid NOT NULL,
-	"rider_id" uuid NOT NULL,
+	"id" varchar(64) PRIMARY KEY NOT NULL,
+	"order_id" varchar(64) NOT NULL,
+	"rider_id" varchar(64) NOT NULL,
 	"status" text NOT NULL,
 	"round" integer NOT NULL,
 	"distance_m" integer NOT NULL,
-	"batched_with" uuid,
+	"batched_with" varchar(64),
 	"created_at" timestamp with time zone NOT NULL,
 	"expires_at" timestamp with time zone NOT NULL,
 	"responded_at" timestamp with time zone
@@ -68,7 +68,7 @@ CREATE TABLE "offers" (
 CREATE TABLE "payment_events" (
 	"id" text PRIMARY KEY NOT NULL,
 	"type" text NOT NULL,
-	"order_id" uuid,
+	"order_id" varchar(64),
 	"amount" numeric(12, 2),
 	"payload" jsonb NOT NULL,
 	"received_at" timestamp with time zone NOT NULL
@@ -76,11 +76,11 @@ CREATE TABLE "payment_events" (
 --> statement-breakpoint
 CREATE TABLE "order_events" (
 	"id" bigint PRIMARY KEY GENERATED ALWAYS AS IDENTITY (sequence name "order_events_id_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1),
-	"order_id" uuid NOT NULL,
+	"order_id" varchar(64) NOT NULL,
 	"type" text NOT NULL,
 	"from_status" text,
 	"to_status" text,
-	"actor_id" uuid,
+	"actor_id" varchar(64),
 	"actor_role" text NOT NULL,
 	"meta" jsonb NOT NULL,
 	"created_at" timestamp with time zone NOT NULL

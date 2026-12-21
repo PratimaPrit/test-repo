@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { SYSTEM, type UserActor } from '../../domain_models/actor.js';
 import type { Offer, OfferRef } from '../../domain_models/offer.js';
 import type { Order } from '../../domain_models/order.js';
@@ -31,6 +30,7 @@ import { confirmSlot, findEligibleRiders, releaseSlot, reserveSlot } from '../..
 import type { AppState } from '../routes/app.js';
 import { clamp, rank, type Candidate } from './dispatch/scoring.js';
 import { surgeAt } from './dispatch/surge.js';
+import { generateId, type OfferId, type OrderId, type RiderId } from '../../common_utils/id_type.js';
 
 const FIRST_SAMPLE = 30;
 const MAX_SAMPLE = 2000;
@@ -78,7 +78,7 @@ async function findCandidates(state: DispatchDeps, order: Order, surge: number):
   }
 }
 
-export async function dispatchOrder(state: DispatchDeps, orderId: string): Promise<DispatchOutcome> {
+export async function dispatchOrder(state: DispatchDeps, orderId: OrderId): Promise<DispatchOutcome> {
   const { conn } = state.store;
   const order = await findOrder(conn, orderId);
   if (!dispatchable(order) || (await hasPendingOffer(conn, orderId))) return 'not_dispatchable';
@@ -104,7 +104,7 @@ export async function dispatchOrder(state: DispatchDeps, orderId: string): Promi
         const offer = await insertOffer(
           tx,
           {
-            id: randomUUID(),
+            id: generateId('offer'),
             orderId,
             riderId: choice.riderId,
             round: locked.dispatchRound,
@@ -141,7 +141,7 @@ export type AcceptResult =
   | { outcome: 'not_found' }
   | { outcome: 'unavailable' };
 
-export async function acceptOffer(state: Pick<AppState, 'store'>, rider: UserActor, offerId: string): Promise<AcceptResult> {
+export async function acceptOffer(state: Pick<AppState, 'store'>, rider: UserActor, offerId: OfferId): Promise<AcceptResult> {
   const found = await findOffer(state.store.conn, offerId);
   if (found?.riderId !== rider.id) return { outcome: 'not_found' };
   const { orderId, riderId } = found;
@@ -172,7 +172,7 @@ export async function acceptOffer(state: Pick<AppState, 'store'>, rider: UserAct
     const others = await findOtherActiveOrderIds(tx, riderId, orderId);
     if (offer.batchedWith !== null && others.includes(offer.batchedWith)) {
       const partner = await lockOrder(tx, offer.batchedWith);
-      const batchId = partner?.batchId ?? randomUUID();
+      const batchId = partner?.batchId ?? generateId('batch');
       await setBatch(tx, [orderId, offer.batchedWith], batchId);
       assigned = { ...assigned, batchId };
     }
@@ -199,8 +199,8 @@ async function expire(state: Pick<AppState, 'store'>, { id, orderId }: OfferRef,
 export const expireOffer = (state: Pick<AppState, 'store'>, offer: OfferRef) => expire(state, offer, 'due');
 
 // A rider that stopped pinging cannot answer: move their pending offers on without waiting for the TTL.
-export async function expireOffersForRider(state: Pick<AppState, 'store'>, riderId: string): Promise<void> {
+export async function expireOffersForRider(state: Pick<AppState, 'store'>, riderId: RiderId): Promise<void> {
   for (const offer of await findPendingOffersOfRider(state.store.conn, riderId)) await expire(state, offer, 'force');
 }
 
-export const listOpenOffers = (state: Pick<AppState, 'store'>, riderId: string) => findOpenOffersOfRider(state.store.conn, riderId);
+export const listOpenOffers = (state: Pick<AppState, 'store'>, riderId: RiderId) => findOpenOffersOfRider(state.store.conn, riderId);

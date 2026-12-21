@@ -1,6 +1,6 @@
 import { Type } from 'typebox';
 import { Value } from 'typebox/value';
-import { Uuid } from '../../../api_models/common.js';
+import { OrderIdSchema } from '../../../api_models/common.js';
 import type { DelayAnalysis } from '../../../api_models/support.js';
 import type { OrderStatus, PaymentStatus } from '../../../common_enums/enums.js';
 import { haversine } from '../../../common_utils/geo.js';
@@ -13,11 +13,12 @@ import { etaAt, isoOrNull } from '../../types/transformers.js';
 import { trackingContext } from '../orders.js';
 import { estimate } from '../tracking/eta.js';
 import { classifyDelay } from './delay.js';
+import type { OrderId } from '../../../common_utils/id_type.js';
 
 export const TOOL_NAMES = ['get_order_status', 'get_delay_analysis', 'list_my_orders'] as const;
 export type ToolName = (typeof TOOL_NAMES)[number];
 
-const OrderInput = Type.Object({ order_id: Uuid });
+const OrderInput = Type.Object({ order_id: OrderIdSchema });
 const NoInput = Type.Object({});
 
 export const TOOL_DEFINITIONS = [
@@ -43,7 +44,7 @@ export interface ToolError {
 }
 
 export interface OrderStatusReport {
-  order_id: string;
+  order_id: OrderId;
   status: OrderStatus;
   payment_status: PaymentStatus;
   placed_at: string;
@@ -61,7 +62,7 @@ export interface OrderStatusReport {
 }
 
 export interface OrderListing {
-  orders: { order_id: string; status: OrderStatus; placed_at: string }[];
+  orders: { order_id: OrderId; status: OrderStatus; placed_at: string }[];
 }
 
 export interface ToolCall {
@@ -72,8 +73,8 @@ export interface ToolCall {
 
 export interface SupportTools {
   readonly calls: readonly ToolCall[];
-  getOrderStatus(orderId: string): Promise<OrderStatusReport | ToolError>;
-  getDelayAnalysis(orderId: string): Promise<DelayAnalysis | ToolError>;
+  getOrderStatus(orderId: OrderId): Promise<OrderStatusReport | ToolError>;
+  getDelayAnalysis(orderId: OrderId): Promise<DelayAnalysis | ToolError>;
   listMyOrders(): Promise<OrderListing>;
   // entry point for model-chosen calls: name and input are untrusted
   invoke(name: string, input: unknown): Promise<unknown>;
@@ -82,11 +83,14 @@ export interface SupportTools {
 const NOT_FOUND: ToolError = { error: 'ORDER_NOT_FOUND' };
 
 // Read-only and bound to the caller on the server: an order id chosen by the model is re-authorized on every call.
-export function makeTools(state: Pick<AppState, 'store' | 'locations'>, caller: UserActor): SupportTools {
+// The roles that may ask support: a customer about their own orders, an admin about any order.
+export type SupportCaller = UserActor<'customer' | 'admin'>;
+
+export function makeTools(state: Pick<AppState, 'store' | 'locations'>, caller: SupportCaller): SupportTools {
   const { conn } = state.store;
   const calls: ToolCall[] = [];
 
-  async function owned(orderId: string): Promise<Order | undefined> {
+  async function owned(orderId: OrderId): Promise<Order | undefined> {
     const order = await findOrder(conn, orderId);
     return order && (caller.role === 'admin' || order.customerId === caller.id) ? order : undefined;
   }
@@ -136,7 +140,7 @@ export function makeTools(state: Pick<AppState, 'store' | 'locations'>, caller: 
 
     listMyOrders: () =>
       recorded('list_my_orders', {}, async () => ({
-        orders: (await findRecentOrdersOfCustomer(conn, caller.id, 5)).map((order) => ({
+        orders: (caller.role === 'customer' ? await findRecentOrdersOfCustomer(conn, caller.id, 5) : []).map((order) => ({
           order_id: order.id,
           status: order.status,
           placed_at: order.createdAt.toISOString(),

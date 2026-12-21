@@ -2,6 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import type { FastifyBaseLogger } from 'fastify';
 import type { Settings } from '../../configs/settings.js';
 import { TOOL_DEFINITIONS, type SupportTools } from './tools.js';
+import type { OrderId } from '../../../common_utils/id_type.js';
 
 const MAX_ROUNDS = 4;
 const MAX_TOKENS = 400;
@@ -21,7 +22,7 @@ const SYSTEM_PROMPT = [
 
 export interface LlmRequest {
   question: string;
-  orderId: string;
+  orderId: OrderId;
   tools: SupportTools;
 }
 

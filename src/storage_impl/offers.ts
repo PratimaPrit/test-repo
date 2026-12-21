@@ -9,11 +9,11 @@ import { many } from './utils.js';
 type Find<A extends unknown[], R> = (conn: Connection, ...args: A) => Promise<R>;
 type Write<A extends unknown[], R> = (tx: Transaction, ...args: A) => Promise<R>;
 
-export const findOffer: Find<[offerId: string], Offer | undefined> = query.findOffer;
-export const lockOffer: Write<[offerId: string], LockedOffer> = query.lockOffer;
+export const findOffer: Find<[offerId: OfferId], Offer | undefined> = query.findOffer;
+export const lockOffer: Write<[offerId: OfferId], LockedOffer> = query.lockOffer;
 export const insertOffer: Write<[offer: OfferNew, ttlMs: number], Offer> = query.insertOffer;
-export const expirePendingOffer: Write<[offerId: string, mode: 'due' | 'force'], Offer | undefined> = query.expirePendingOffer;
-export const cancelPendingOffers: Write<[orderId: string], Offer[]> = query.cancelPendingOffers;
+export const expirePendingOffer: Write<[offerId: OfferId, mode: 'due' | 'force'], Offer | undefined> = query.expirePendingOffer;
+export const cancelPendingOffers: Write<[orderId: OrderId], Offer[]> = query.cancelPendingOffers;
 
 export const findOpenOffersOfRider = many(query.findOpenOffersOfRider, ({ offer, order }) => ({
   offer,
@@ -29,3 +29,4 @@ export {
   resolveOffer,
   roundHasOffers,
 } from '../drizzle_models/query/offers.js';
+import type { OfferId, OrderId } from '../common_utils/id_type.js';

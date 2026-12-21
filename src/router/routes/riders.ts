@@ -1,5 +1,5 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
-import { AUTH_ERRORS, BEARER, IdParams, PointSchema, withErrors } from '../../api_models/common.js';
+import { AUTH_ERRORS, BEARER, PointSchema, RiderIdParams, withErrors } from '../../api_models/common.js';
 import {
   OfferAcceptResponse,
   OfferListResponse,
@@ -35,7 +35,7 @@ export const server =
           tags,
           operationId: 'RiderLocationUpdate' satisfies Flow, summary: 'Report the rider position (also the liveness signal)',
           security: BEARER,
-          params: IdParams,
+          params: RiderIdParams,
           body: PointSchema,
           response: withErrors({ 200: RiderLocationResponse }, [...readErrors, 'SERVICE_UNAVAILABLE']),
         },
@@ -61,7 +61,7 @@ export const server =
           tags,
           operationId: 'RiderRetrieve' satisfies Flow, summary: 'Rider capacity, load and presence',
           security: BEARER,
-          params: IdParams,
+          params: RiderIdParams,
           response: withErrors({ 200: RiderResponse }, [...readErrors, 'NOT_FOUND']),
         },
       },
@@ -77,7 +77,7 @@ export const server =
           tags,
           operationId: 'RiderRouteRetrieve' satisfies Flow, summary: 'Ordered stops for the rider’s active orders',
           security: BEARER,
-          params: IdParams,
+          params: RiderIdParams,
           response: withErrors({ 200: RiderRouteResponse }, readErrors),
         },
       },
@@ -99,7 +99,7 @@ export const server =
           tags,
           operationId: 'RiderOffersList' satisfies Flow, summary: 'Offers currently awaiting this rider',
           security: BEARER,
-          params: IdParams,
+          params: RiderIdParams,
           response: withErrors({ 200: OfferListResponse }, readErrors),
         },
       },

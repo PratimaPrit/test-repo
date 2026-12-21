@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
@@ -22,6 +21,7 @@ import * as tracking from './routes/tracking.js';
 import * as user from './routes/user.js';
 import { registerErrorHandlers } from './services/api.js';
 import { parseJwtPayload } from './services/authentication.js';
+import { generateId } from '../common_utils/id_type.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../../public', import.meta.url));
 const REQUEST_ID = /^[\w-]{1,64}$/;
@@ -34,7 +34,7 @@ export async function mkApp(state: AppState): Promise<FastifyInstance> {
     trustProxy: conf.TRUST_PROXY,
     genReqId: (request) => {
       const inbound = request.headers['x-request-id'];
-      return typeof inbound === 'string' && REQUEST_ID.test(inbound) ? inbound : randomUUID();
+      return typeof inbound === 'string' && REQUEST_ID.test(inbound) ? inbound : generateId('req');
     },
   });
   app.setValidatorCompiler(TypeBoxValidatorCompiler);

@@ -1,5 +1,5 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
-import { AUTH_ERRORS, BEARER, IdParams, withErrors } from '../../api_models/common.js';
+import { AUTH_ERRORS, BEARER, OrderIdParams, withErrors } from '../../api_models/common.js';
 import { TrackingEvent } from '../../api_models/tracking.js';
 import { isInTerminalState } from '../../common_enums/enums.js';
 import type { Flow } from '../../common_enums/flow.js';
@@ -8,6 +8,7 @@ import { getOrderFor } from '../core/orders.js';
 import { serverWrap } from '../services/api.js';
 import { JWTAuth } from '../services/authentication.js';
 import type { AppState } from './app.js';
+import type { UserId } from '../../common_utils/id_type.js';
 
 const MAX_STREAMS_PER_USER = 5;
 const MAX_STREAMS = 10_000;
@@ -18,9 +19,9 @@ export const server =
   (state: AppState): FastifyPluginAsyncTypebox =>
   async (app) => {
     const orderRead = new JWTAuth('OrderRead');
-    const streamsByUser = new Map<string, number>();
+    const streamsByUser = new Map<UserId, number>();
 
-    function acquire(userId: string): () => void {
+    function acquire(userId: UserId): () => void {
       const mine = streamsByUser.get(userId) ?? 0;
       if (mine >= MAX_STREAMS_PER_USER) throw new ApiErrorResponse('TOO_MANY_STREAMS', 'Too many open tracking streams for this user');
       if (state.hub.streams >= MAX_STREAMS) throw new ApiErrorResponse('SERVICE_UNAVAILABLE', 'Tracking is at capacity, retry shortly');
@@ -45,7 +46,7 @@ export const server =
             'A `: hb` comment is sent every 15 s. The stream ends after the event that reports DELIVERED or CANCELLED. ' +
             'A reconnect starts with a fresh snapshot.',
           security: BEARER,
-          params: IdParams,
+          params: OrderIdParams,
           response: withErrors(
             {
               200: {

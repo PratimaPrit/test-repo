@@ -1,10 +1,20 @@
 import { Type, type TSchema, type TSchemaOptions } from 'typebox';
+import type { Role } from '../common_enums/enums.js';
+import { ID_PATTERN, type Id, type IdKind } from '../common_utils/id_type.js';
 import { ERROR_STATUS, ErrorResponse, type ErrorCode } from './errors.js';
 
-// Any 8-4-4-4-12 hex id: the version nibble is not checked, so v7 and nil UUIDs reach the lookup and get a 404.
-const UUID_PATTERN = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
+// An id at the HTTP boundary. Validation is the character set and length only, so any well-formed id reaches
+// the lookup and an unknown one is a 404, not a 400. Passing validation is what makes the string an Id<K>.
+const idSchema = <K extends IdKind>(example: `${K}_${string}`) =>
+  Type.Unsafe<Id<K>>(Type.String({ pattern: ID_PATTERN, examples: [example] }));
 
-export const Uuid = Type.String({ pattern: UUID_PATTERN });
+export const UserIdSchema = idSchema<Role>('customer_Xk2pQ9vLmN4rT7wZ1aBc');
+export const CustomerIdSchema = idSchema<'customer'>('customer_Xk2pQ9vLmN4rT7wZ1aBc');
+export const RestaurantIdSchema = idSchema<'restaurant'>('restaurant_b7Yd0HsE3uJf6KqM9nPa');
+export const RiderIdSchema = idSchema<'rider'>('rider_Q4mZ8xVt2LcR5gWn1SyD');
+export const OrderIdSchema = idSchema<'order'>('order_p3Ke9TaX6vNw0JrB5hUo');
+export const OfferIdSchema = idSchema<'offer'>('offer_G1sF7dMy4QzC8kLe2RtV');
+export const BatchIdSchema = idSchema<'batch'>('batch_n6WqA0jHx3PbY9uTc5Ei');
 export const PointSchema = Type.Object({
   lat: Type.Number({ minimum: -90, maximum: 90 }),
   lng: Type.Number({ minimum: -180, maximum: 180 }),
@@ -12,7 +22,8 @@ export const PointSchema = Type.Object({
 export const Nullable = <T extends TSchema>(schema: T) => Type.Union([schema, Type.Null()]);
 export const IsoTime = Type.String({ description: 'ISO 8601 timestamp' });
 
-export const IdParams = Type.Object({ id: Uuid });
+export const OrderIdParams = Type.Object({ id: OrderIdSchema });
+export const RiderIdParams = Type.Object({ id: RiderIdSchema });
 export const BEARER = [{ bearerAuth: [] }];
 
 // A closed value set from common_enums as a schema: the HTTP boundary is where enum membership is checked.

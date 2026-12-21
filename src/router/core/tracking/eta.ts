@@ -1,5 +1,6 @@
 import { haversine, travelSeconds, type Point } from '../../../common_utils/geo.js';
 import type { Order } from '../../../domain_models/order.js';
+import type { OrderId } from '../../../common_utils/id_type.js';
 
 const PREP_S = 600;
 const ASSIGN_WAIT_S = 180;
@@ -9,14 +10,14 @@ const MIN_TRANSIT_S = 60;
 
 export interface Stop extends Point {
   type: 'pickup' | 'dropoff';
-  orderId: string;
+  orderId: OrderId;
   etaSeconds: number;
 }
 
 export interface Route {
   stops: Stop[];
   // seconds until each order's dropoff
-  etaByOrder: ReadonlyMap<string, number>;
+  etaByOrder: ReadonlyMap<OrderId, number>;
   lengthM: number;
   end: Point;
 }
@@ -38,7 +39,7 @@ export function routeFor(start: Point, activeOrders: readonly Order[]): Route {
     activeOrders.map((o) => ({ type: 'dropoff', orderId: o.id, ...o.dropoff })),
   ];
   const stops: Stop[] = [];
-  const etaByOrder = new Map<string, number>();
+  const etaByOrder = new Map<OrderId, number>();
   let at = start;
   let clock = 0;
   let lengthM = 0;

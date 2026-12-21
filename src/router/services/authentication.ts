@@ -1,5 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
+import type { Role } from '../../common_enums/enums.js';
+import type { UserId } from '../../common_utils/id_type.js';
 import type { UserActor } from '../../domain_models/actor.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
 import type { AppState } from '../routes/app.js';
@@ -18,6 +20,8 @@ export interface AuthenticateAndFetch<T> {
 
 const BEARER = /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)$/;
 const unauthenticated = () => new ApiErrorResponse('UNAUTHENTICATED', 'A valid bearer token is required');
+// A verified token was signed by this server, which only ever issues an id together with the role it belongs to.
+const actorOf = <R extends Role>(id: UserId, role: R) => ({ id, role }) as UserActor<R>;
 
 // Tokens are read from the Authorization header only: never a query string or a cookie.
 export function parseJwtPayload(request: FastifyRequest, state: AuthState): AuthToken {
@@ -65,7 +69,7 @@ export class JWTAuth<P extends Permission> extends HeaderAuth<UserActor<RolesWit
   protected prove(request: FastifyRequest, state: AuthState): UserActor<RolesWith<P>> {
     const { sub, role } = parseJwtPayload(request, state);
     checkPermission(this.permission, role);
-    return { id: sub, role };
+    return actorOf(sub, role);
   }
 }
 
@@ -78,11 +82,12 @@ export class JWTAuthRiderFromRoute<P extends Permission> extends HeaderAuth<User
   protected prove(request: FastifyRequest, state: AuthState): UserActor<RolesWith<P>> {
     const { sub, role } = parseJwtPayload(request, state);
     checkPermission(this.requiredPermission, role);
+    const actor = actorOf(sub, role);
     const { id } = request.params as { id: string };
     if (role !== 'admin' && sub !== id) {
       throw new ApiErrorResponse('FORBIDDEN', 'Riders may only act on their own resources');
     }
-    return { id: sub, role };
+    return actor;
   }
 }
 

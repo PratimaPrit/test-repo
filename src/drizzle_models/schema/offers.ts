@@ -1,7 +1,7 @@
 import { sql, type SQL } from 'drizzle-orm';
-import { index, integer, pgTable, text, uniqueIndex, uuid, type AnyPgColumn } from 'drizzle-orm/pg-core';
+import { index, integer, pgTable, text, uniqueIndex, type AnyPgColumn } from 'drizzle-orm/pg-core';
 import type { OfferStatus } from '../../common_enums/enums.js';
-import { instant } from './columns.js';
+import { idOf, instant } from './columns.js';
 import { orders } from './orders.js';
 import { riders } from './riders.js';
 
@@ -11,17 +11,17 @@ const accepted = (t: { status: AnyPgColumn }): SQL => sql`${t.status} = 'ACCEPTE
 export const offers = pgTable(
   'offers',
   {
-    id: uuid('id').primaryKey(),
-    orderId: uuid('order_id')
+    id: idOf<'offer'>('id').primaryKey(),
+    orderId: idOf<'order'>('order_id')
       .notNull()
       .references(() => orders.id),
-    riderId: uuid('rider_id')
+    riderId: idOf<'rider'>('rider_id')
       .notNull()
       .references(() => riders.userId),
     status: text('status').$type<OfferStatus>().notNull(),
     round: integer('round').notNull(),
     distanceM: integer('distance_m').notNull(),
-    batchedWith: uuid('batched_with'),
+    batchedWith: idOf<'order'>('batched_with'),
     createdAt: instant('created_at').notNull(),
     expiresAt: instant('expires_at').notNull(),
     respondedAt: instant('responded_at'),

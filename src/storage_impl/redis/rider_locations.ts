@@ -1,4 +1,5 @@
 import type { Point } from '../../common_utils/geo.js';
+import type { RiderId } from '../../common_utils/id_type.js';
 import type { RedisConnectionPool } from '../../redis_interface/index.js';
 import type { Settings } from '../../router/configs/settings.js';
 import { riderChannel, type RiderLocationMessage } from './pub_sub.js';
@@ -12,19 +13,22 @@ export interface RiderPosition extends Point {
 }
 
 export interface NearbyRider extends Point {
-  id: string;
+  id: RiderId;
   distM: number;
 }
 
 // Rider positions live only in Redis: a ping is one pipeline and never a SQL write.
 export interface RiderLocationStore {
-  ping(riderId: string, point: Point): Promise<number>;
-  pingMany(entries: readonly { id: string; point: Point }[]): Promise<void>;
+  ping(riderId: RiderId, point: Point): Promise<number>;
+  pingMany(entries: readonly { id: RiderId; point: Point }[]): Promise<void>;
   nearby(center: Point, radiusM: number, count: number): Promise<NearbyRider[]>;
-  position(riderId: string): Promise<RiderPosition | null>;
+  position(riderId: RiderId): Promise<RiderPosition | null>;
   onlineCount(): Promise<number>;
-  sweepOffline(): Promise<string[]>;
+  sweepOffline(): Promise<RiderId[]>;
 }
+
+// Both keys are written only by `ping` and `pingMany`, which take rider ids, so a member read back is one.
+const riderIdOf = (member: string) => member as RiderId;
 
 export function makeRiderLocationStore(redis: RedisConnectionPool, conf: Pick<Settings, 'RIDER_OFFLINE_AFTER_MS'>): RiderLocationStore {
   const staleBefore = () => Date.now() - conf.RIDER_OFFLINE_AFTER_MS;
@@ -58,7 +62,7 @@ export function makeRiderLocationStore(redis: RedisConnectionPool, conf: Pick<Se
       const cutoff = staleBefore();
       return found
         .filter((_, index) => (seen[index] ?? 0) >= cutoff)
-        .map(({ member, distanceM, point }) => ({ id: member, distM: distanceM, ...point }));
+        .map(({ member, distanceM, point }) => ({ id: riderIdOf(member), distM: distanceM, ...point }));
     },
 
     async position(riderId) {
@@ -71,7 +75,7 @@ export function makeRiderLocationStore(redis: RedisConnectionPool, conf: Pick<Se
     async sweepOffline() {
       const stale = await redis.sortedSetRangeBelow(SEEN_KEY, staleBefore(), SWEEP_BATCH);
       if (stale.length > 0) await redis.pipeline().sortedSetRemove(SEEN_KEY, stale).sortedSetRemove(GEO_KEY, stale).exec();
-      return stale;
+      return stale.map(riderIdOf);
     },
   };
 }

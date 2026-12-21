@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
 import type { SignUpRequest } from '../../api_models/user.js';
+import { generateId, type UserId } from '../../common_utils/id_type.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
 import type { User } from '../../domain_models/user.js';
 import { insertRiders } from '../../storage_impl/riders.js';
@@ -14,9 +14,11 @@ type UserState = Pick<AppState, 'store'>;
 export async function signUp(state: UserState, request: SignUpRequest): Promise<User> {
   const passwordHash = await hashPassword(request.password);
   const { lat, lng } = request.role === 'rider' ? { lat: undefined, lng: undefined } : request;
+  const rider =
+    request.role === 'rider' ? { id: generateId('rider'), capacity: request.capacity ?? DEFAULT_RIDER_CAPACITY } : undefined;
   return state.store.transaction(async (tx) => {
     const user = await insertUser(tx, {
-      id: randomUUID(),
+      id: rider?.id ?? generateId(request.role),
       role: request.role,
       name: request.name,
       email: request.email.toLowerCase(),
@@ -25,9 +27,7 @@ export async function signUp(state: UserState, request: SignUpRequest): Promise<
       isEval: false,
     });
     if (!user) throw new ApiErrorResponse('EMAIL_TAKEN', 'An account with this email already exists');
-    if (request.role === 'rider') {
-      await insertRiders(tx, [{ id: user.id, capacity: request.capacity ?? DEFAULT_RIDER_CAPACITY }]);
-    }
+    if (rider) await insertRiders(tx, [rider]);
     return user;
   });
 }
@@ -40,7 +40,7 @@ export async function signIn(state: UserState, email: string, password: string):
   return user;
 }
 
-export async function getUser(state: UserState, id: string): Promise<User> {
+export async function getUser(state: UserState, id: UserId): Promise<User> {
   const user = await findUser(state.store.conn, id);
   if (!user) throw new ApiErrorResponse('UNAUTHENTICATED', 'This account no longer exists');
   return user;
@@ -48,7 +48,7 @@ export async function getUser(state: UserState, id: string): Promise<User> {
 
 export async function ensureAdmin(state: UserState, email: string, password: string): Promise<void> {
   await upsertAdmin(state.store.conn, {
-    id: randomUUID(),
+    id: generateId('admin'),
     role: 'admin',
     name: 'Admin',
     email: email.toLowerCase(),

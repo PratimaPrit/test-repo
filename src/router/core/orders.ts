@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import type { OrderCreateRequest } from '../../api_models/orders.js';
 import { isInTerminalState, type EnteredOrderStatus, type OrderStatus } from '../../common_enums/enums.js';
 import { travelSeconds, type Point } from '../../common_utils/geo.js';
@@ -23,6 +23,7 @@ import { findUser } from '../../storage_impl/users.js';
 import type { AppState } from '../routes/app.js';
 import { canMove, partyOf, performers, TRANSITIONS } from './orders/state_machine.js';
 import { estimate } from './tracking/eta.js';
+import { generateId, type OrderId, type UserId } from '../../common_utils/id_type.js';
 
 // prep + pickup dwell + travel + slack: what the customer is promised at checkout
 const PROMISE_BASE_S = 900 + 120 + 300;
@@ -81,9 +82,10 @@ export async function createOrder(
 
   const inserted = await state.store.transaction(async (tx) => {
     const order = await insertOrder(tx, {
-      id: randomUUID(),
+      id: generateId('order'),
       customerId: customer.id,
-      restaurantId: restaurant.id,
+      // the lookup above proved this id names a restaurant
+      restaurantId: body.restaurant_id,
       items,
       total,
       pickup,
@@ -108,7 +110,7 @@ export async function createOrder(
   return { order: existing, replayed: true };
 }
 
-async function storedLocation(state: Pick<AppState, 'store'>, userId: string): Promise<Point> {
+async function storedLocation(state: Pick<AppState, 'store'>, userId: UserId): Promise<Point> {
   const user = await findUser(state.store.conn, userId);
   if (!user?.location) {
     throw new ApiErrorResponse('VALIDATION_ERROR', 'A dropoff location is required', [{ path: 'body/dropoff', message: 'is required' }]);
@@ -137,7 +139,7 @@ export async function viewOf(state: Pick<AppState, 'store' | 'locations'>, order
 
 // Readable by the order's parties and by a rider currently holding an offer for it. To anyone else the
 // order does not exist: the same 404 as a wrong id, so ids cannot be probed.
-export async function getOrderFor(state: Pick<AppState, 'store'>, orderId: string, actor: UserActor): Promise<Order> {
+export async function getOrderFor(state: Pick<AppState, 'store'>, orderId: OrderId, actor: UserActor): Promise<Order> {
   const order = await findOrder(state.store.conn, orderId);
   if (!order) throw notFound();
   const allowed =
@@ -148,7 +150,7 @@ export async function getOrderFor(state: Pick<AppState, 'store'>, orderId: strin
 
 export function transition(
   state: Pick<AppState, 'store'>,
-  orderId: string,
+  orderId: OrderId,
   target: OrderStatus,
   actor: UserActor,
   reason?: string,

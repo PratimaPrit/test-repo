@@ -1,6 +1,6 @@
 import { Type, type Static } from 'typebox';
 import { ROLES } from '../common_enums/enums.js';
-import { literalUnion, Nullable, Uuid } from './common.js';
+import { literalUnion, Nullable, UserIdSchema } from './common.js';
 
 const Account = {
   name: Type.String({ minLength: 1, maxLength: 80 }),
@@ -28,7 +28,7 @@ export const SignInRequest = Type.Object({
 });
 
 export const UserResponse = Type.Object({
-  id: Uuid,
+  id: UserIdSchema,
   role: literalUnion(ROLES),
   name: Type.String(),
   email: Nullable(Type.String()),

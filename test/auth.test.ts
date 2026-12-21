@@ -40,11 +40,16 @@ describe('authentication and authorization', () => {
     expect(attempts.map((res) => [res.status, res.body.error.code])).toEqual(Array(6).fill([401, 'UNAUTHENTICATED']));
   });
 
-  it('answers 404 for a well-formed id of any UUID version that matches nothing', async () => {
+  it('answers 404 for any well-formed id that matches nothing, and 400 only for a malformed one', async () => {
     const { token } = a.customers[0];
-    const ids = ['018f4c3a-7b2e-7c11-9a55-3f2b1c0d9e77', '00000000-0000-0000-0000-000000000000'];
-    const replies = await Promise.all(ids.map((id) => t.call<ErrorReply>('GET', `/api/orders/${id}`, { token })));
-    expect(replies.map((res) => [res.status, res.body.error.code])).toEqual(Array(2).fill([404, 'ORDER_NOT_FOUND']));
+    const get = (id: string) => t.call<ErrorReply>('GET', `/api/orders/${id}`, { token });
+    // our own format, a UUID, a plain word, and a real id of another kind: all are just "no such order"
+    const unknown = ['order_0000000000000000000A', '018f4c3a-7b2e-7c11-9a55-3f2b1c0d9e77', 'does-not-exist', a.riders[0].id];
+    const replies = await Promise.all(unknown.map(get));
+    expect(replies.map((res) => [res.status, res.body.error.code])).toEqual(Array(4).fill([404, 'ORDER_NOT_FOUND']));
+
+    const malformed = await Promise.all(['bad%20id', 'semi;colon', 'x'.repeat(65)].map(get));
+    expect(malformed.map((res) => [res.status, res.body.error.code])).toEqual(Array(3).fill([400, 'VALIDATION_ERROR']));
   });
 
   it('rejects a token signed with another secret', async () => {

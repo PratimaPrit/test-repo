@@ -1,5 +1,5 @@
 {
-  "id": "fcd4cd43-068b-450d-90d6-dccec30c7ba1",
+  "id": "c35c8e63-a28d-420f-ab64-6986e8fc0e66",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -10,7 +10,7 @@
       "columns": {
         "id": {
           "name": "id",
-          "type": "uuid",
+          "type": "varchar(64)",
           "primaryKey": true,
           "notNull": true
         },
@@ -85,7 +85,7 @@
       "columns": {
         "user_id": {
           "name": "user_id",
-          "type": "uuid",
+          "type": "varchar(64)",
           "primaryKey": true,
           "notNull": true
         },
@@ -141,25 +141,25 @@
       "columns": {
         "id": {
           "name": "id",
-          "type": "uuid",
+          "type": "varchar(64)",
           "primaryKey": true,
           "notNull": true
         },
         "customer_id": {
           "name": "customer_id",
-          "type": "uuid",
+          "type": "varchar(64)",
           "primaryKey": false,
           "notNull": true
         },
         "restaurant_id": {
           "name": "restaurant_id",
-          "type": "uuid",
+          "type": "varchar(64)",
           "primaryKey": false,
           "notNull": true
         },
         "rider_id": {
           "name": "rider_id",
-          "type": "uuid",
+          "type": "varchar(64)",
           "primaryKey": false,
           "notNull": false
         },
@@ -225,7 +225,7 @@
         },
         "batch_id": {
           "name": "batch_id",
-          "type": "uuid",
+          "type": "varchar(64)",
           "primaryKey": false,
           "notNull": false
         },
@@ -448,19 +448,19 @@
       "columns": {
         "id": {
           "name": "id",
-          "type": "uuid",
+          "type": "varchar(64)",
           "primaryKey": true,
           "notNull": true
         },
         "order_id": {
           "name": "order_id",
-          "type": "uuid",
+          "type": "varchar(64)",
           "primaryKey": false,
           "notNull": true
         },
         "rider_id": {
           "name": "rider_id",
-          "type": "uuid",
+          "type": "varchar(64)",
           "primaryKey": false,
           "notNull": true
         },
@@ -484,7 +484,7 @@
         },
         "batched_with": {
           "name": "batched_with",
-          "type": "uuid",
+          "type": "varchar(64)",
           "primaryKey": false,
           "notNull": false
         },
@@ -646,7 +646,7 @@
         },
         "order_id": {
           "name": "order_id",
-          "type": "uuid",
+          "type": "varchar(64)",
           "primaryKey": false,
           "notNull": false
         },
@@ -700,7 +700,7 @@
         },
         "order_id": {
           "name": "order_id",
-          "type": "uuid",
+          "type": "varchar(64)",
           "primaryKey": false,
           "notNull": true
         },
@@ -724,7 +724,7 @@
         },
         "actor_id": {
           "name": "actor_id",
-          "type": "uuid",
+          "type": "varchar(64)",
           "primaryKey": false,
           "notNull": false
         },

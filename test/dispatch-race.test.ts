@@ -1,6 +1,7 @@
 import { and, count, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { offers, orders, riders } from '../src/drizzle_models/schema/index.js';
+import type { OrderId } from '../src/common_utils/id_type.js';
 import { dispatchOrder } from '../src/router/core/dispatch.js';
 import { area, offset, sleep, startTestApp, waitFor, type Credential, type ErrorReply, type TestApp } from './helpers.js';
 
@@ -8,8 +9,8 @@ const ONLINE = { RIDER_OFFLINE_AFTER_MS: 60_000 };
 
 describe('dispatch without workers: direct calls race each other', () => {
   let t: TestApp;
-  const offerRows = (orderId: string) => t.state.store.conn.select().from(offers).where(eq(offers.orderId, orderId));
-  const riderRow = async (rider: Credential) =>
+  const offerRows = (orderId: OrderId) => t.state.store.conn.select().from(offers).where(eq(offers.orderId, orderId));
+  const riderRow = async (rider: Credential<'rider'>) =>
     (await t.state.store.conn.select().from(riders).where(eq(riders.userId, rider.id)))[0];
 
   beforeAll(async () => {

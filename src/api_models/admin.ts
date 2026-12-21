@@ -1,6 +1,6 @@
 import { Type, type Static } from 'typebox';
 import { ORDER_STATUSES } from '../common_enums/enums.js';
-import { literalUnion, Nullable, Uuid } from './common.js';
+import { literalUnion, Nullable, OrderIdSchema } from './common.js';
 import { DelayAnalysis } from './support.js';
 
 export const DelayReportRequest = Type.Object({
@@ -11,7 +11,7 @@ export const DelayReportRequest = Type.Object({
 export const DelayReportResponse = Type.Object({
   summary: Type.Record(Type.String(), Type.Integer()),
   orders: Type.Array(
-    Type.Object({ order_id: Uuid, status: literalUnion(ORDER_STATUSES), ...DelayAnalysis.properties }),
+    Type.Object({ order_id: OrderIdSchema, status: literalUnion(ORDER_STATUSES), ...DelayAnalysis.properties }),
   ),
 });
 export type DelayReportResponse = Static<typeof DelayReportResponse>;
