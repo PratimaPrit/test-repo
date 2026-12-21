@@ -1,28 +1,28 @@
-import { buildApp } from './app.js';
-import { loadConfig } from './config.js';
-import { buildContainer } from './container.js';
-import { migrate } from './db/client.js';
-import { ensureAdmin } from './modules/auth/service.js';
-import { startWorkerRole } from './modules/dispatch/worker.js';
+import { loadSettings } from './router/configs/settings.js';
+import { ensureAdmin } from './router/core/user.js';
+import { mkApp } from './router/lib.js';
+import { buildAppState } from './router/routes/app.js';
+import { startWorkerRole } from './router/workflows.js';
+import { migrate } from './storage_impl/database/store.js';
 
 const SHUTDOWN_GRACE_MS = 10_000;
 
-const config = loadConfig();
-await migrate(config);
-const container = await buildContainer(config);
-const { log } = container;
+const conf = loadSettings();
+await migrate(conf);
+const state = await buildAppState(conf);
+const { log } = state;
 
-if (config.ADMIN_EMAIL !== undefined && config.ADMIN_PASSWORD !== undefined) {
-  await ensureAdmin(container, config.ADMIN_EMAIL, config.ADMIN_PASSWORD);
+if (conf.ADMIN_EMAIL !== undefined && conf.ADMIN_PASSWORD !== undefined) {
+  await ensureAdmin(state, conf.ADMIN_EMAIL, conf.ADMIN_PASSWORD);
 }
 
-const app = config.ROLE === 'worker' ? null : await buildApp(container);
+const app = conf.ROLE === 'worker' ? null : await mkApp(state);
 if (app) {
-  await container.hub.start();
-  await app.listen({ port: config.PORT, host: config.HOST });
+  await state.hub.start();
+  await app.listen({ port: conf.PORT, host: conf.HOST });
 }
-const worker = config.ROLE === 'api' ? null : startWorkerRole(container);
-log.info({ role: config.ROLE }, 'tomato_live_started');
+const worker = conf.ROLE === 'api' ? null : startWorkerRole(state);
+log.info({ role: conf.ROLE }, 'tomato_live_started');
 
 let stopping = false;
 async function shutdown(signal: NodeJS.Signals) {
@@ -32,8 +32,8 @@ async function shutdown(signal: NodeJS.Signals) {
   setTimeout(() => process.exit(1), SHUTDOWN_GRACE_MS).unref();
   await worker?.stop();
   await app?.close();
-  if (app) await container.hub.stop();
-  await container.close();
+  if (app) await state.hub.stop();
+  await state.close();
   process.exit(0);
 }
 process.on('SIGTERM', shutdown);

@@ -1,0 +1,76 @@
+import { timingSafeEqual } from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
+import type { UserActor } from '../../domain_models/actor.js';
+import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
+import type { AppState } from '../routes/app.js';
+import { checkPermission } from './authorization.js';
+import type { Permission } from './authorization/permissions.js';
+import type { RolesWith } from './authorization/roles.js';
+import type { AuthToken } from './jwt.js';
+
+type AuthState = Pick<AppState, 'conf' | 'jwt'>;
+
+// A route names one of these as its auth type; serverWrap runs it and hands the result to core.
+// T is what the caller is proven to be, so core never re-derives or casts it.
+export interface AuthenticateAndFetch<T> {
+  authenticateAndFetch(request: FastifyRequest, state: AuthState): Promise<T>;
+}
+
+const BEARER = /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)$/;
+const unauthenticated = () => new ApiErrorResponse('UNAUTHENTICATED', 'A valid bearer token is required');
+
+// Tokens are read from the Authorization header only: never a query string or a cookie.
+export function parseJwtPayload(request: FastifyRequest, state: AuthState): AuthToken {
+  const token = BEARER.exec(request.headers.authorization ?? '')?.[1];
+  if (token === undefined) throw unauthenticated();
+  try {
+    return state.jwt.decode(token);
+  } catch {
+    throw unauthenticated();
+  }
+}
+
+export class NoAuth implements AuthenticateAndFetch<null> {
+  async authenticateAndFetch(): Promise<null> {
+    return null;
+  }
+}
+
+export class JWTAuth<P extends Permission> implements AuthenticateAndFetch<UserActor<RolesWith<P>>> {
+  constructor(readonly permission: P) {}
+
+  async authenticateAndFetch(request: FastifyRequest, state: AuthState): Promise<UserActor<RolesWith<P>>> {
+    const { sub, role } = parseJwtPayload(request, state);
+    checkPermission(this.permission, role);
+    return { id: sub, role };
+  }
+}
+
+// For /api/riders/:id/...: the token must hold the permission and belong to that rider, unless it is an admin's.
+export class JWTAuthRiderFromRoute<P extends Permission> implements AuthenticateAndFetch<UserActor<RolesWith<P>>> {
+  constructor(readonly requiredPermission: P) {}
+
+  async authenticateAndFetch(request: FastifyRequest, state: AuthState): Promise<UserActor<RolesWith<P>>> {
+    const { sub, role } = parseJwtPayload(request, state);
+    checkPermission(this.requiredPermission, role);
+    const { id } = request.params as { id: string };
+    if (role !== 'admin' && sub !== id) {
+      throw new ApiErrorResponse('FORBIDDEN', 'Riders may only act on their own resources');
+    }
+    return { id: sub, role };
+  }
+}
+
+// A static shared secret in X-Eval-Token, enforced only when one is configured.
+export class EvalHookAuth implements AuthenticateAndFetch<null> {
+  async authenticateAndFetch(request: FastifyRequest, state: AuthState): Promise<null> {
+    const expected = state.conf.EVAL_HOOK_TOKEN;
+    if (expected === undefined) return null;
+    const given = Buffer.from(String(request.headers['x-eval-token'] ?? ''));
+    const wanted = Buffer.from(expected);
+    if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) {
+      throw new ApiErrorResponse('UNAUTHENTICATED', 'A valid X-Eval-Token header is required');
+    }
+    return null;
+  }
+}

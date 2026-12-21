@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import type { FastifyInstance } from 'fastify';
-import { buildApp } from '../src/app.js';
-import { loadConfig, type ConfigInput } from '../src/config.js';
-import { buildContainer, type Container } from '../src/container.js';
-import { migrate } from '../src/db/client.js';
-import { startWorkerRole, type WorkerRole } from '../src/modules/dispatch/worker.js';
-import type { OrderBody } from '../src/modules/orders/schemas.js';
-import { sign } from '../src/modules/payments/signature.js';
-import type { TrackEvent } from '../src/modules/tracking/schemas.js';
-import type { OrderStatus, Role } from '../src/shared/enums.js';
-import { metresToLat, metresToLng, type Point } from '../src/shared/geo.js';
+import { mkApp } from '../src/router/lib.js';
+import { loadSettings, type SettingsInput } from '../src/router/configs/settings.js';
+import { buildAppState, type OwnedAppState } from '../src/router/routes/app.js';
+import { migrate } from '../src/storage_impl/database/store.js';
+import { startWorkerRole, type WorkerRole } from '../src/router/workflows.js';
+import type { OrderResponse } from '../src/api_models/orders.js';
+import { sign } from '../src/router/services/authentication/webhook.js';
+import type { TrackingEvent } from '../src/api_models/tracking.js';
+import type { OrderStatus, Role } from '../src/common_enums/enums.js';
+import { metresToLat, metresToLng, type Point } from '../src/common_utils/geo.js';
 
 export const WEBHOOK_SECRET = 'whsec_test_secret';
 export const JWT_SECRET = 'test-jwt-secret-that-is-long-enough-0123456789';
@@ -83,16 +83,16 @@ interface CallOptions {
 
 export interface TestApp {
   app: FastifyInstance;
-  deps: Container;
+  state: OwnedAppState;
   call<T = any>(method: 'GET' | 'POST', url: string, options?: CallOptions): Promise<Reply<T>>;
   actors(counts: Partial<Record<'riders' | 'restaurants' | 'customers', number>>, options?: { capacity?: number; near?: Point }): Promise<Actors>;
   token(role: Role, id?: string): string;
   webhook(event: object, options?: { timestamp?: number; signature?: string }): Promise<Reply<any>>;
-  placeOrder(customer: Credential, restaurant: Credential, options?: { dropoff?: Point; key?: string }): Promise<OrderBody>;
-  pay(order: Pick<OrderBody, 'id' | 'total'>): Promise<Reply<any>>;
+  placeOrder(customer: Credential, restaurant: Credential, options?: { dropoff?: Point; key?: string }): Promise<OrderResponse>;
+  pay(order: Pick<OrderResponse, 'id' | 'total'>): Promise<Reply<any>>;
   setStatus(actor: Credential, orderId: string, status: OrderStatus | string, reason?: string): Promise<Reply<any>>;
-  paidOrder(customer: Credential, restaurant: Credential, options?: { dropoff?: Point }): Promise<OrderBody>;
-  paidReadyOrder(customer: Credential, restaurant: Credential, options?: { dropoff?: Point }): Promise<OrderBody>;
+  paidOrder(customer: Credential, restaurant: Credential, options?: { dropoff?: Point }): Promise<OrderResponse>;
+  paidReadyOrder(customer: Credential, restaurant: Credential, options?: { dropoff?: Point }): Promise<OrderResponse>;
   ping(rider: Credential, at: Point): Promise<Reply<any>>;
   offers(rider: Credential): Promise<Offer[]>;
   accept(rider: Credential, offerId: string): Promise<Reply<any>>;
@@ -102,7 +102,7 @@ export interface TestApp {
   close(): Promise<void>;
 }
 
-const DEFAULTS: ConfigInput = {
+const DEFAULTS: SettingsInput = {
   DATABASE_URL: process.env.DATABASE_URL ?? 'postgres://tomato:tomato@localhost:54329/tomato',
   REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:63799/1',
   JWT_SECRET,
@@ -116,22 +116,22 @@ const DEFAULTS: ConfigInput = {
   LOG_LEVEL: 'silent',
 };
 
-export async function startTestApp(overrides: ConfigInput = {}, { workers = true } = {}): Promise<TestApp> {
-  const config = loadConfig({ ...DEFAULTS, ...overrides });
-  await migrate(config);
-  const deps = await buildContainer(config);
-  await deps.db.orm.execute(
+export async function startTestApp(overrides: SettingsInput = {}, { workers = true } = {}): Promise<TestApp> {
+  const conf = loadSettings({ ...DEFAULTS, ...overrides });
+  await migrate(conf);
+  const state = await buildAppState(conf);
+  await state.store.conn.execute(
     sql`truncate users, riders, orders, offers, payment_events, order_events, outbox restart identity cascade`,
   );
-  await deps.redis.flushdb();
-  const app = await buildApp(deps);
+  await state.redis.pool.flushdb();
+  const app = await mkApp(state);
   await app.ready();
-  await deps.hub.start();
-  const worker: WorkerRole | null = workers ? startWorkerRole(deps) : null;
+  await state.hub.start();
+  const worker: WorkerRole | null = workers ? startWorkerRole(state) : null;
 
   const t: TestApp = {
     app,
-    deps,
+    state,
 
     async call(method, url, { token, body, headers } = {}) {
       const res = await app.inject({
@@ -149,7 +149,7 @@ export async function startTestApp(overrides: ConfigInput = {}, { workers = true
       return { riders: body.riders.map(placed), restaurants: body.restaurants.map(placed), customers: body.customers.map(placed) };
     },
 
-    token: (role, id = randomUUID()) => app.issueToken({ id, role }),
+    token: (role, id = randomUUID()) => state.jwt.generate({ sub: id, role }),
 
     async webhook(event, { timestamp = Math.floor(Date.now() / 1000), signature } = {}) {
       const payload = JSON.stringify(event);
@@ -163,7 +163,7 @@ export async function startTestApp(overrides: ConfigInput = {}, { workers = true
     },
 
     async placeOrder(customer, restaurant, { dropoff = offset(customer.near, 1500), key = randomUUID() } = {}) {
-      const res = await t.call<OrderBody>('POST', '/api/orders', {
+      const res = await t.call<OrderResponse>('POST', '/api/orders', {
         token: customer.token,
         headers: { 'idempotency-key': key },
         body: { restaurant_id: restaurant.id, items: [{ name: 'Dosa', quantity: 2, price: 90 }], dropoff },
@@ -213,8 +213,8 @@ export async function startTestApp(overrides: ConfigInput = {}, { workers = true
     async close() {
       await worker?.stop();
       await app.close();
-      await deps.hub.stop();
-      await deps.close();
+      await state.hub.stop();
+      await state.close();
     },
   };
   return t;
@@ -222,7 +222,7 @@ export async function startTestApp(overrides: ConfigInput = {}, { workers = true
 
 export interface SseFrame {
   event: string;
-  data: TrackEvent;
+  data: TrackingEvent;
 }
 
 export interface SseStream {

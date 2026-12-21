@@ -72,6 +72,27 @@ describe('authentication and authorization', () => {
     expect(viaOwnPath.body.error.code).toBe('OFFER_NOT_FOUND');
   });
 
+  it('opens each route only to roles holding its permission', async () => {
+    const [customer, restaurant, rider] = [a.customers[0], a.restaurants[0], a.riders[0]];
+    const admin = t.token('admin');
+    const order = { restaurant_id: restaurant.id, items: [{ name: 'Dosa', price: 90 }], dropoff: NEAR };
+    const place = (token: string) => t.call('POST', '/api/orders', { token, body: order, headers: { 'idempotency-key': token.slice(-16) } });
+    const status = async (method: 'GET' | 'POST', url: string, token: string, body?: object) => (await t.call(method, url, { token, body })).status;
+
+    // OrderWrite: customers only
+    expect([(await place(customer.token)).status, (await place(restaurant.token)).status, (await place(admin)).status]).toEqual([201, 403, 403]);
+    // OperationsRead: admins only
+    expect(await status('GET', '/api/admin/stats', customer.token)).toBe(403);
+    expect(await status('GET', '/api/admin/stats', admin)).toBe(200);
+    // SupportWrite: customers and admins
+    expect(await status('POST', '/api/support/ask', rider.token, { question: 'Where is my order?' })).toBe(403);
+    // RiderRead: the rider themself or an admin, never another role
+    expect(await status('GET', `/api/riders/${rider.id}`, customer.token)).toBe(403);
+    expect(await status('GET', `/api/riders/${rider.id}`, admin)).toBe(200);
+    // DispatchRead: every role
+    expect(await status('GET', '/api/surge?lat=12.97&lng=77.59', restaurant.token)).toBe(200);
+  });
+
   it('cannot self-register as admin', async () => {
     const res = await t.call<ErrorReply>('POST', '/api/auth/register', {
       body: { role: 'admin', name: 'Mallory', email: 'mallory@example.com', password: 'correct horse battery' },

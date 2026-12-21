@@ -1,15 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { pgErrorOf } from '../src/db/client.js';
-import { OFFER_STATUSES, ORDER_STATUSES } from '../src/shared/enums.js';
+import { pgErrorOf } from '../src/storage_impl/database/store.js';
+import { OFFER_STATUSES, ORDER_STATUSES } from '../src/common_enums/enums.js';
 import { startTestApp, type Actors, type TestApp } from './helpers.js';
 
 describe('schema rules: defaults and enums live in the application, invariants in the database', () => {
   let t: TestApp;
   let a: Actors;
   const rows = async <T extends Record<string, unknown>>(query: ReturnType<typeof sql>) =>
-    (await t.deps.db.orm.execute<T>(query)).rows;
+    (await t.state.store.conn.execute<T>(query)).rows;
 
   beforeAll(async () => {
     t = await startTestApp({}, { workers: false });
@@ -26,7 +26,7 @@ describe('schema rules: defaults and enums live in the application, invariants i
 
   it('fails with a NOT NULL violation when an insert forgets a column', async () => {
     const [customer, restaurant] = [a.customers[0].id, a.restaurants[0].id];
-    const insert = t.deps.db.orm.execute(sql`
+    const insert = t.state.store.conn.execute(sql`
       insert into orders (id, customer_id, restaurant_id, payment_status, items, total, pickup_lat, pickup_lng,
         dropoff_lat, dropoff_lng, idempotency_key, request_hash, dispatch_round, promised_at, created_at, updated_at)
       values (${randomUUID()}, ${customer}, ${restaurant}, 'pending', '[]', 0, 0, 0, 0, 0, 'k', 'h', 0, now(), now(), now())`);
@@ -57,7 +57,7 @@ describe('schema rules: defaults and enums live in the application, invariants i
 
   it('enforces the capacity invariant below the application', async () => {
     const { riders } = await t.actors({ riders: 1 }, { capacity: 2 });
-    const overCommit = t.deps.db.orm.execute(sql`update riders set active_count = 2, reserved_count = 1 where user_id = ${riders[0].id}`);
+    const overCommit = t.state.store.conn.execute(sql`update riders set active_count = 2, reserved_count = 1 where user_id = ${riders[0].id}`);
     const err = await overCommit.then(() => null, (e: unknown) => pgErrorOf(e));
     expect(err).toMatchObject({ code: '23514', constraint: 'riders_capacity_check' });
   });

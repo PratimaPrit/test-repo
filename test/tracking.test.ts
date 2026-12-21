@@ -77,6 +77,6 @@ describe('live tracking over SSE', () => {
     expect(open.map((stream) => stream.status)).toEqual(Array(5).fill(200));
     expect(sixth.status).toBe(429);
     open.forEach((stream) => stream.close());
-    await waitFor(async () => t.deps.hub.streams === 0);
+    await waitFor(async () => t.state.hub.streams === 0);
   });
 });

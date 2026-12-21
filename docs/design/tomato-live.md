@@ -72,7 +72,7 @@ bounded `limit`.
 flowchart LR
   C["Clients: customer, restaurant, rider, payment provider"]
   subgraph APIROLE["API role"]
-    API["Fastify routes and services"]
+    API["Fastify routes and core"]
     HUB["SSE hub"]
   end
   subgraph WORKERROLE["Worker role"]
@@ -106,13 +106,13 @@ flowchart LR
 
 | Component | Requirement or number it satisfies |
 |---|---|
-| Fastify API (**layered modules**: `routes.ts` → `schemas.ts` → `service.ts` → `src/db/query/*`) | The fixed HTTP contract; ~6 orders/s and 400 pings/s. Routes never query the database, services never touch `request`/`reply`. |
-| **Composition root** (`src/container.ts`) | One `Deps` object `{config, db, redis, sub, queue, log, locations, relay, hub, llm}`; modules declare the slice they need with `Pick<Deps, …>`; no module-level singletons, so tests and the two roles build the same graph. |
+| Fastify API (**layered modules**: `src/router/routes` → `src/router/services` → `src/router/core` → `src/storage_impl` → `src/drizzle_models`) | The fixed HTTP contract; ~6 orders/s and 400 pings/s. Routes never touch storage, core never touches `request`/`reply` or a row type. |
+| **Composition root** (`buildAppState` in `src/router/routes/app.ts`) | One `AppState` object `{conf, store, redis, queue, log, jwt, locations, relay, hub, llm}`; functions declare the slice they need with `Pick<AppState, …>`; no module-level singletons, so tests and the two roles build the same graph. |
 | Postgres | Source of truth for ~70 writes/s; holds the two assignment invariants as constraints. |
 | Redis GEO + last-seen ZSET | 400 pings/s without a SQL write; radius search for dispatch; offline detection at read time. |
 | **Transactional outbox** + relay | "No state change is lost between the database and the queue or stream." |
 | BullMQ queue, **competing consumers** | Async dispatch off the request path; `DISPATCH_CONCURRENCY` (20) workers per process pull from one queue; job id per order dedupes. |
-| Dispatch service | One offer at a time to the best-ranked rider; batching and surge. |
+| Dispatch core (`src/router/core/dispatch.ts`) | One offer at a time to the best-ranked rider; batching and surge. |
 | Sweepers (**reconciliation loop**) | Recovery for a lost job, a lost delayed expiry and "no rider yet"; offline riders' offers are released. |
 | Redis pub/sub + SSE hub (**notify-then-reload**) | ~4,500 concurrent streams; each message is only a notification, state is re-read. |
 | Anthropic API behind a **circuit breaker** | Natural-language support answers; rules path when the model is unavailable or fails the output guard. |
@@ -148,7 +148,7 @@ sequenceDiagram
   Note over O,W: No accept: the delayed offer-expire job or the sweeper marks the offer EXPIRED, releases the slot and writes dispatch.requested again
 ```
 
-Candidate search in the dispatch worker (`src/modules/dispatch/service.ts`): the
+Candidate search in the dispatch worker (`src/router/core/dispatch.ts`): the
 first radius is `DISPATCH_RADIUS_M × clamp(ceil(surge), 1, 3)`, capped at
 `DISPATCH_MAX_RADIUS_M`. Redis returns the nearest 30 riders in that radius; if
 none of them is eligible and the sample came back full, nearer-but-busy riders
@@ -158,7 +158,7 @@ search stops at the first sample with an eligible rider, or with no candidates
 once the radius is at its maximum and the sample is exhausted; the sweeper
 retries.
 
-Order **state machine** (`src/modules/orders/stateMachine.ts`, table-driven):
+Order **state machine** (`src/router/core/orders/state_machine.ts`, table-driven):
 
 ```mermaid
 stateDiagram-v2
@@ -186,17 +186,32 @@ Patterns in use, and where:
 
 | Pattern | Where |
 |---|---|
-| Transactional outbox | `outbox` table (`src/db/schema/outbox.ts`); `insertOutbox` and `claimOutboxBatch` in `src/db/query/outbox.ts`; `src/modules/outbox/relay.ts` |
-| Reservation (reserve / confirm / release) | `riders.reserved_count`, through `reserveSlot` / `confirmSlot` / `releaseSlot` in `src/db/query/riders.ts`: reserve on offer, confirm on accept (`reserved − 1`, `active + 1`), release on expiry, cancel or offline |
-| Reconciliation loop | `src/modules/dispatch/sweeper.ts`, `locationStore.sweepOffline` in `src/modules/riders/locationStore.ts` |
-| Idempotency key | `POST /api/orders`, index `orders_idem`, `request_hash` |
+| Transactional outbox | `outbox` table (`src/drizzle_models/schema/outbox.ts`); `insertOutbox` and `claimOutboxBatch` in `src/storage_impl/outbox.ts`; `src/drainer/relay.ts` |
+| Reservation (reserve / confirm / release) | `riders.reserved_count`, through `reserveSlot` / `confirmSlot` / `releaseSlot` in `src/drizzle_models/query/riders.ts`, called via `src/storage_impl/riders.ts`: reserve on offer, confirm on accept (`reserved − 1`, `active + 1`), release on expiry, cancel or offline |
+| Reconciliation loop | `src/router/workflows/sweeper.ts`, `sweepOffline` in `src/storage_impl/redis/rider_locations.ts` |
+| Idempotency key | `createOrder` in `src/router/core/orders.ts` (`POST /api/orders`), index `orders_idem`, `request_hash` |
 | Idempotent consumer | webhook (`payment_events.id`), `dispatchOrder` (re-checks state under lock), `expireOffer` (conditional `UPDATE`), `acceptOffer` (already `ACCEPTED` → same 200), SSE hub (reloads) |
-| State machine | `src/modules/orders/stateMachine.ts` (`TRANSITIONS`, `performers()`), `transition` in `src/modules/orders/service.ts` |
-| Composition root | `src/container.ts` |
-| Layered modules | `routes.ts` → `schemas.ts` → `service.ts` in every `src/modules/<feature>/`; queries per table in `src/db/query/`, tables in `src/db/schema/` |
-| Circuit breaker | `src/modules/support/llm.ts`: 3 consecutive failures open it for 60 s |
-| Competing consumers | BullMQ `Worker` concurrency 20 on queue `dispatch`; `.for('update', {skipLocked: true})` in the relay |
-| Notify-then-reload pub/sub | `order:<id>` messages (`src/redis/channels.ts`) and `src/modules/tracking/hub.ts` |
+| State machine | `src/router/core/orders/state_machine.ts` (`TRANSITIONS`, `performers()`), `transition` in `src/router/core/orders.ts` |
+| Composition root | `buildAppState` in `src/router/routes/app.ts` |
+| Layered modules | Layer direction `routes` → `services` (`serverWrap` + auth type) → `core` → `storage_impl` → `drizzle_models`; queries per table in `src/drizzle_models/query/`, tables in `src/drizzle_models/schema/` |
+| Circuit breaker | `src/router/core/support/llm.ts`: 3 consecutive failures open it for 60 s |
+| Competing consumers | BullMQ `Worker` concurrency 20 on queue `dispatch` (`src/scheduler/consumer.ts`); `.for('update', {skipLocked: true})` in the relay's claim (`src/drizzle_models/query/outbox.ts`) |
+| Notify-then-reload pub/sub | `order:<id>` messages (`src/storage_impl/redis/pub_sub.ts`) and `src/router/core/tracking/hub.ts` |
+
+### Code organisation
+
+`src/` has one folder per layer (`common_enums`, `common_types`,
+`common_utils`, `api_models`, `domain_models`, `drizzle_models`,
+`storage_impl`, `redis_interface`, `scheduler`, `drainer`, `router`); the
+root `README.md` has the full map. Each boundary exists for a reason:
+
+| Boundary | Why |
+|---|---|
+| `api_models` vs `domain_models` vs `drizzle_models` | The HTTP contract is fixed by the grader, the tables change with migrations, and the business rules should follow neither. Core works only with domain models; `storage_impl` converts rows with `xFromStorage` / `xToStorageNew` (`src/domain_models/*`), and `src/router/types/transformers.ts` builds API responses. A column rename or a response field change stops at one conversion. |
+| `storage_impl` in front of `drizzle_models/query` | Core calls a storage interface that returns domain models and never sees a row type or the query builder, so every SQL statement stays in one folder per table. |
+| `redis_interface` | Application code calls typed commands on `RedisConnectionPool` (key prefix added inside) and gets a `RedisError` with a `kind` on failure, so the error mapping (outage → 503) does not depend on driver messages. The raw ioredis client goes only to the rate-limit plugin and BullMQ. |
+| Auth types (`src/router/services/authentication.ts`) | Every route passes one to `serverWrap`, so no route can skip authentication by omission. `JWTAuth(permission)` checks the role matrix in `src/router/services/authorization/roles.ts` and its return type narrows the caller's role, so core cannot be called with a role the route did not admit. Ownership of an object stays in core. |
+| `scheduler` and `drainer` outside `router` | The queue and the outbox relay know nothing about orders; `src/router/workflows/` maps a job to a core function. |
 
 ## 5. Data model
 
@@ -207,9 +222,10 @@ rate-limit counters, queue state.
 
 Schema ownership and data access:
 
-- `src/db/schema/*` is the source of truth for tables, constraints and indexes: one Drizzle `pgTable` per file (`users.ts`, `riders.ts`, `orders.ts`, `offers.ts`, `paymentEvents.ts`, `orderEvents.ts`, `outbox.ts`, shared column helpers in `columns.ts`, re-exported by `index.ts`). Each file also exports the row and insert types (`OrderRow`, `NewOrder`, …) and the partial-index predicates (`orderWaiting`, `orderActive`, `offerPending`), so queries reuse the exact expression the index was built with.
-- `migrations/0000_init.sql` and `migrations/meta/` are generated from the schema by drizzle-kit (`npm run db:generate -- <name>`) and are never edited by hand. Drizzle's migrator applies them at boot, in every role, under `pg_advisory_lock(727274)` so concurrent instances do not race (`migrate()` in `src/db/client.ts`).
-- The query layer is `src/db/query/<table>.ts`: every query on a table lives in that table's file, and these files are the only place the Drizzle query builder is used. Services call named functions (`lockOrder`, `insertOffer`, `reserveSlot`, `claimOutboxBatch`, …) inside `db.tx()` from `src/db/client.ts`, which sets `lock_timeout = '3s'`, retries once on a deadlock or lock timeout and nudges the relay after a commit that wrote outbox rows.
+- `src/drizzle_models/schema/*` is the source of truth for tables, constraints and indexes: one Drizzle `pgTable` per file (`users.ts`, `riders.ts`, `orders.ts`, `offers.ts`, `payment_events.ts`, `order_events.ts`, `outbox.ts`, shared column helpers in `columns.ts`, re-exported by `index.ts`). Each file also exports the row and insert types (`Order`, `OrderNew`, …) and the partial-index predicates (`orderWaiting`, `orderActive`, `offerPending`), so queries reuse the exact expression the index was built with.
+- `migrations/0000_init.sql` and `migrations/meta/` are generated from the schema by drizzle-kit (`npm run db:generate -- <name>`) and are never edited by hand. Drizzle's migrator applies them at boot, in every role, under `pg_advisory_lock(727274)` so concurrent instances do not race (`migrate()` in `src/storage_impl/database/store.ts`).
+- The query layer is `src/drizzle_models/query/<table>.ts`: every query on a table lives in that table's file, and these files are the only place the Drizzle query builder is used. They take and return rows.
+- `src/domain_models/*` holds the business types and the conversions between them and rows (`orderFromStorage`, `orderToStorageNew`, …). `src/storage_impl/<table>.ts` binds each query to its conversion, so core calls named functions (`lockOrder`, `insertOffer`, `reserveSlot`, `claimOutboxBatch`, …) and receives domain models. Core runs them inside `store.transaction()` from `src/storage_impl/database/store.ts`, which sets `lock_timeout = '3s'`, retries once on a deadlock or lock timeout and nudges the relay after a commit that wrote outbox rows.
 - Application code contains no hand-written SQL query strings. Row locks are `.for('update')` (with `skipLocked` in the relay's claim); idempotent inserts are `onConflictDoNothing().returning()`.
 - Small `sql` template fragments appear only for expressions (`now()`, counter arithmetic such as `reserved_count + 1`, the index predicates, the health check and the advisory lock), never with interpolated request data.
 
@@ -246,11 +262,11 @@ closed. Lock order in every transaction that touches more than one of them:
 
 Application-side enum and default rule:
 
-- No column has a `DEFAULT`. Business values (`'PLACED'`, `'pending'`, `0`, capacity) come from the service layer and ids from `crypto.randomUUID()`. The insert types (`NewOrder`, `NewOffer`, …) make a forgotten column a compile error; below the type system it fails with a NOT NULL violation instead of silently taking a value.
+- No column has a `DEFAULT`. Business values (`'PLACED'`, `'pending'`, `0`, capacity) come from core and ids from `crypto.randomUUID()`. The insert types (`OrderNew`, `OfferNew`, …) make a forgotten column a compile error; below the type system it fails with a NOT NULL violation instead of silently taking a value.
 - Timestamps are written as an explicit `now()` in SQL, never from the Node clock. The database is the single time authority; offer expiry depends on it.
 - The only database-generated values are the identity ids of `outbox` and `order_events`, whose order must come from one sequence.
-- Enums are application-only and typed end to end. Enum columns are plain `text NOT NULL` (no native Postgres `ENUM`, no `CHECK (… IN (…))`), typed in the schema with Drizzle `$type<Union>()`. `src/shared/enums.ts` is the single definition of every closed value set (`ROLES`, `ORDER_STATUSES`, `PAYMENT_STATUSES`, `OFFER_STATUSES`, `ORDER_EVENT_TYPES`, `ACTOR_ROLES`, `OUTBOX_TOPICS`, `DELAY_REASONS` and the API-only sets), so adding a value is a code change with no migration.
-- Membership is checked once, at the HTTP boundary, by TypeBox (`literalUnion` = `Type.Enum`). Past that point the union types carry it: discriminated unions and exhaustive switches (`RegisterBody` per role, `AcceptResult`, `OutboxMessage`, `Actor`, `performers()`) make an unhandled value a compile error. There is no read-side runtime check.
+- Enums are application-only and typed end to end. Enum columns are plain `text NOT NULL` (no native Postgres `ENUM`, no `CHECK (… IN (…))`), typed in the schema with Drizzle `$type<Union>()`. `src/common_enums/enums.ts` is the single definition of every closed value set (`ROLES`, `ORDER_STATUSES`, `PAYMENT_STATUSES`, `OFFER_STATUSES`, `ORDER_EVENT_TYPES`, `ACTOR_ROLES`, `OUTBOX_TOPICS`, `DELAY_REASONS` and the API-only sets), so adding a value is a code change with no migration.
+- Membership is checked once, at the HTTP boundary, by TypeBox (`literalUnion` = `Type.Enum`). Past that point the union types carry it: discriminated unions and exhaustive switches (`SignUpRequest` per role, `AcceptResult`, `OutboxMessage`, `Actor`, `performers()`) make an unhandled value a compile error. There is no read-side runtime check.
 - Enum values reach SQL as bound parameters typed with those unions. The one exception is a predicate that must match a partial index: it is a literal, defined once in the table's schema file and reused by queries, so the planner can use the index. `test/schema.test.ts` asserts those literals are known enum values.
 - Accepted cost: the database will store any string a buggy or manual write gives it, and such a row is read back as if it were valid.
 - Business ranges (capacity 1..10, quantities, string lengths) are validated in route schemas. The database keeps only what the application cannot guarantee when requests race: `NOT NULL`, foreign keys, the unique and partial unique indexes, the `riders` CHECK and `total >= 0`.

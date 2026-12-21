@@ -5,8 +5,8 @@ dispatch, rider location ingestion, SSE live tracking with ETA, signed payment
 webhook, LLM support endpoint, rate limiting, two-order batching and surge-aware
 assignment.
 
-Stack: Node 24 + TypeScript, Fastify 5, Postgres via Drizzle ORM, Redis (GEO,
-pub/sub, BullMQ), Anthropic API.
+Stack: Node 24 + TypeScript, Fastify 5, `fast-jwt` for tokens, Postgres via
+Drizzle ORM, Redis via ioredis (GEO, pub/sub, BullMQ), Anthropic API.
 
 Design rationale, scale estimates, trade-offs and failure modes:
 [`docs/design/tomato-live.md`](docs/design/tomato-live.md).
@@ -52,44 +52,50 @@ flowchart LR
 
 ## Module map
 
+`src/` has one folder per layer; file names are snake_case.
+
+| Folder | Holds |
+|---|---|
+| `src/server.ts` | Process entry: settings → migrate → `AppState` → HTTP and/or worker role (`ROLE`), graceful shutdown. |
+| `src/common_enums/` | `enums.ts`: every closed value set. `flow.ts`: the name of each API operation. |
+| `src/common_types/` | `orders.ts`, `outbox.ts`: JSON column shapes shared by storage and domain models. |
+| `src/common_utils/` | `geo.ts` (haversine, travel time), `loop.ts` (jittered non-overlapping timer). |
+| `src/api_models/` | TypeBox request/response contracts only: `common` `errors` `health` `user` `orders` `payments` `riders` `dispatch` `tracking` `support` `admin` `eval`. |
+| `src/domain_models/` | Business types and their conversions to and from storage (`xFromStorage`, `xToStorageNew`): `actor` `user` `rider` `order` `offer` `payment_event` `order_event` `outbox`; `errors/api_error_response.ts` (`ApiErrorResponse`, `ERROR_STATUS`). |
+| `src/drizzle_models/` | `lib.ts`; `schema/<table>.ts`: one `pgTable` with its row and `New` types and partial-index predicates; `query/<table>.ts`: every query on that table. Rows in, rows out. |
+| `src/storage_impl/` | The storage interface core calls; returns domain models. `database/store.ts` (`Store`: pool, `transaction`, `migrate`), `utils.ts`, one file per table, `redis/rider_locations.ts`, `redis/pub_sub.ts`. |
+| `src/redis_interface/` | `index.ts` (`RedisConnectionPool`, `SubscriberClient`), `commands.ts` (typed commands, `RedisPipeline`), `types.ts`, `errors.ts` (`RedisError`), `constant.ts`. |
+| `src/scheduler/` | `queue.ts` (BullMQ producer), `consumer.ts` (BullMQ worker). |
+| `src/drainer/` | `relay.ts`: transactional outbox → queue and pub/sub. |
+| `src/router/lib.ts`, `workflows.ts` | `mkApp(state)`: Fastify instance, plugins, route registration. `startWorkerRole(state)`: relay, consumer, sweepers. |
+| `src/router/configs/` | `settings.ts`: env parsed with a TypeBox schema; throws at boot on an invalid value. |
+| `src/router/routes/` | `app.ts` (`AppState`, `buildAppState` = composition root) and one file per resource, each exporting `server(state)`: `health` `user` `orders` `payments` `riders` `dispatch` `tracking` `support` `admin` `eval`. |
+| `src/router/core/` | Business rules, owns transactions: `user` `orders` `payments` `riders` `dispatch` `support` `admin` `eval`, plus `orders/state_machine`, `dispatch/{scoring,surge}`, `tracking/{hub,eta}`, `support/{tools,llm,rules,delay}`. |
+| `src/router/services/` | `api.ts` (`serverWrap`, error envelope), `authentication.ts` (auth types), `authentication/webhook.ts` (sign, verify), `authorization.ts` + `authorization/{permissions,roles}.ts`, `jwt.ts`. |
+| `src/router/types/` | `transformers.ts`: domain model → API response builders. |
+| `src/router/utils/` | `password.ts` (scrypt). |
+| `src/router/workflows/` | `dispatch.ts` (job → core), `sweeper.ts` (reconciliation loops). |
+
 ```
-src/
-  server.ts      boot: config, migrate, build container, start by ROLE, graceful shutdown
-  app.ts         buildApp(deps): Fastify instance, plugins, error and not-found handlers, health probes
-  container.ts   composition root: builds Deps {config, db, redis, sub, queue, log, locations, relay, hub, llm}
-  config.ts      env parsed with a TypeBox schema; throws at boot on an invalid value
-  shared/        actor.ts enums.ts errors.ts geo.ts http.ts loop.ts
-  redis/         client.ts (commands, subscriber, BullMQ connections)  channels.ts (pub/sub channel names)
-  db/
-    client.ts    pool, Drizzle instance, tx() helper, migrate(), now / nowPlusSeconds
-    schema/      index.ts columns.ts users.ts riders.ts orders.ts offers.ts paymentEvents.ts orderEvents.ts outbox.ts
-    query/       users.ts riders.ts orders.ts offers.ts paymentEvents.ts orderEvents.ts outbox.ts
-  modules/
-    auth/        routes.ts schemas.ts service.ts plugin.ts password.ts
-    orders/      routes.ts schemas.ts service.ts stateMachine.ts serialize.ts points.ts
-    payments/    routes.ts schemas.ts service.ts signature.ts
-    riders/      routes.ts schemas.ts service.ts locationStore.ts
-    dispatch/    routes.ts schemas.ts service.ts queue.ts worker.ts scoring.ts surge.ts sweeper.ts
-    outbox/      relay.ts
-    tracking/    routes.ts schemas.ts hub.ts eta.ts
-    support/     routes.ts schemas.ts service.ts tools.ts llm.ts rules.ts delay.ts
-    admin/       routes.ts schemas.ts service.ts
-    eval/        routes.ts schemas.ts service.ts
-migrations/      0000_init.sql + meta/, generated by drizzle-kit from src/db/schema; applied at boot
+migrations/      0000_init.sql + meta/, generated by drizzle-kit from src/drizzle_models/schema; applied at boot
 public/          index.html demo.js demo.css (demo page served at /)
 scripts/         simulate.ts
-test/            helpers.ts and 11 *.test.ts files
+test/            helpers.ts and 12 *.test.ts files
 docs/design/     tomato-live.md
 drizzle.config.ts  docker-compose.yml  tsconfig.json  tsconfig.check.json  vitest.config.ts  .env.example
 ```
 
 ### Conventions
 
-- Per module: `routes.ts` (HTTP, authn/authz, status mapping) → `schemas.ts` (TypeBox request/response contracts) → `service.ts` (business rules, owns transactions, calls `db/query`). Routes never query the database; services never touch `request`/`reply`.
-- Per table: `src/db/schema/<table>.ts` holds one Drizzle `pgTable` with its row/insert types and partial-index predicates; `src/db/query/<table>.ts` holds every query on that table and is the only place the Drizzle query builder is used.
-- No hand-written SQL query strings in application code. `sql` fragments appear only for expressions (`now()`, counter arithmetic, index predicates, the health check and the advisory lock), never with interpolated request data.
-- Type system first, few runtime checks: enum columns are `text` typed with `$type<Union>()` from `src/shared/enums.ts`; closed sets are validated once at the HTTP boundary by TypeBox (`literalUnion` = `Type.Enum`); there is no read-side enum check. Discriminated unions and exhaustive switches carry the rules.
-- No column has a database default: insert types (`NewOrder` etc.) make a forgotten column a compile error and NOT NULL makes it a runtime one. Timestamps come from the database clock.
+- Layer direction: `routes` → `services` (`serverWrap` + an auth type) → `core` → `storage_impl` → `drizzle_models`. Routes never touch storage; core never imports `drizzle_models/query` or a row type and never touches `request`/`reply`.
+- Three model layers that never mix: `api_models` (wire contract), `domain_models` (what core works with), `drizzle_models` (rows). `storage_impl` converts rows to domain models with the `xFromStorage` / `xToStorageNew` functions; `src/router/types/transformers.ts` converts domain models to API responses.
+- Auth: every route calls `serverWrap(flow, state, request, func, authType)`. The auth type (`NoAuth`, `JWTAuth(permission)`, `JWTAuthRiderFromRoute(permission)`, `EvalHookAuth`) authenticates and returns typed auth data that is handed to core.
+- Permissions: `JWTAuth` checks the permission against the role matrix in `src/router/services/authorization/roles.ts`; the type `RolesWith<P>` narrows the caller's role from the permission, so core receives e.g. `UserActor<'customer'>` without a cast. Ownership of an object is decided in core.
+- Redis: application code uses only the typed commands of `RedisConnectionPool` (key prefix `tomato:` added inside); every failure is a `RedisError` with a `kind`. The raw ioredis client is handed only to the rate-limit plugin and BullMQ.
+- No hand-written SQL query strings: the Drizzle builder is used only in `src/drizzle_models/query/`. `sql` fragments appear only for expressions (`now()`, counter arithmetic, index predicates, the health check, the advisory lock), never with interpolated request data.
+- Type system first, few runtime checks: enum columns are `text` typed with `$type<Union>()` from `src/common_enums/enums.ts`; closed sets are validated once at the HTTP boundary by TypeBox (`literalUnion` = `Type.Enum`); there is no read-side enum check. Discriminated unions and exhaustive switches carry the rules.
+- No column has a database default: the `New` types make a forgotten column a compile error and NOT NULL makes it a runtime one. Timestamps come from the database clock.
+- Jobs and events leave a transaction only through `insertOutbox` (`src/storage_impl/outbox.ts`). Lock order: order → offer → rider.
 - Every folder has an `AGENTS.md` describing its files and invariants; comments are sparse.
 
 ## Local run
@@ -105,7 +111,7 @@ npm run dev              # tsx watch src/server.ts; loads .env when present
 
 The default `PORT` is 8080; override it in `.env` if that port is occupied.
 Migrations are applied at boot by Drizzle's migrator under
-`pg_advisory_lock(727274)`. After changing a file in `src/db/schema/`, run
+`pg_advisory_lock(727274)`. After changing a file in `src/drizzle_models/schema/`, run
 `npm run db:generate -- <name>` to generate the next SQL file under
 `migrations/`; generated files are never edited by hand.
 
@@ -127,7 +133,7 @@ Scripts (`package.json`):
 
 ## Configuration
 
-Parsed once at boot by a TypeBox schema in `src/config.ts`; an invalid value
+Parsed once at boot by a TypeBox schema in `src/router/configs/settings.ts`; an invalid value
 stops the process with a message that names the key, never the value. An empty
 value counts as unset.
 
@@ -166,6 +172,7 @@ value counts as unset.
 - Unknown body fields are ignored. Closed value sets (`role`, `status`) are validated at this boundary.
 - Auth: `Authorization: Bearer <token>` header only. Tokens are never accepted from a query string. Tokens are HS256 JWTs valid for 24 h with claims `{sub, role, iss: "tomato-live", aud: "tomato-api"}`.
 - Roles: `customer`, `restaurant`, `rider`, `admin`. An admin is created only from `ADMIN_EMAIL`/`ADMIN_PASSWORD` at boot.
+- Authentication runs inside the handler, after schema validation, so an unauthenticated request with an invalid body is answered 400, not 401. The webhook is the exception: its signature is verified before the body is parsed.
 - An inbound `x-request-id` matching `^[\w-]{1,64}$` is reused, otherwise one is generated; it is echoed in the response header and in every error.
 - Ids are UUIDs. Timestamps are ISO 8601 UTC. `total` is a JSON number.
 
@@ -196,7 +203,7 @@ Every non-2xx response has this shape and no other:
 | 503 | `SERVICE_UNAVAILABLE` |
 
 The status of a code is fixed by the `ERROR_STATUS` table in
-`src/shared/errors.ts`. A lost database or Redis connection and a lock timeout
+`src/domain_models/errors/api_error_response.ts`. A lost database or Redis connection and a lock timeout
 are 503, not 500.
 
 ### Route summary
@@ -544,7 +551,7 @@ npm run typecheck
 npm test
 ```
 
-12 files, 63 tests. They are integration tests: vitest runs them one file at a
+12 files, 64 tests. They are integration tests: vitest runs them one file at a
 time against the real Postgres and Redis started by `npm run infra`, with no
 mocks of either. `test/helpers.ts` builds the app with short timers
 (`OFFER_TTL_MS=400`, `RIDER_OFFLINE_AFTER_MS=600`, `DISPATCH_SWEEP_MS=100`),
@@ -554,7 +561,7 @@ uses a real socket.
 
 | File | Covers |
 |---|---|
-| `test/auth.test.ts` | Missing, foreign-secret, `alg: none` and query-string tokens are 401; cross-customer and cross-rider access is refused; no admin self-registration; register, login, duplicate email. |
+| `test/auth.test.ts` | Missing, foreign-secret, `alg: none` and query-string tokens are 401; the role permission matrix (a role without the route's permission is 403); cross-customer and cross-rider access is refused; no admin self-registration; register, login, duplicate email. |
 | `test/state-machine.test.ts` | Full legal path to `DELIVERED`; illegal jumps are 409; unpaid accept is 402; customer cancel only before `READY`; repeat of the current status is a no-op; cancel frees the rider. |
 | `test/idempotency.test.ts` | 20 parallel creates with one key give one order; same key with another body is 422; missing header is 400; alias field names and numeric `total`. |
 | `test/payments.test.ts` | Valid signature accepts and pays the order; flipped digit, altered body, old timestamp and missing header are 401; a repeated event id is processed once; unknown order is 404 and does not consume the id; malformed signed event is 400. |
@@ -598,8 +605,8 @@ in transit at the cutoff are reported as `INCOMPLETE` and do not fail the run.
 
 ## Security notes
 
-1. Every `/api` route except `auth/register`, `auth/login`, `payments/webhook` and `eval/actors` requires a valid JWT; the algorithm is pinned to HS256 and `iss`/`aud` are checked.
-2. Object-level authorization on every id in a path: order party check, self-rider check, offer `rider_id` match. Ownership is enforced in the service and its queries, not only in the route.
+1. Every `/api` route except `auth/register`, `auth/login`, `payments/webhook` and `eval/actors` authenticates through an auth type passed to `serverWrap` (`src/router/services/authentication.ts`). The JWT is verified with `fast-jwt` (`src/router/services/jwt.ts`): the algorithm is pinned to HS256, `iss`/`aud` are checked, and the token is read from the `Authorization` header only.
+2. Route-level permission comes from the role matrix in `src/router/services/authorization/roles.ts`. Object-level ownership of every id in a path is decided in core against the object: order party check, offer `rider_id` match; `JWTAuthRiderFromRoute` ties `/api/riders/:id` to the caller.
 3. Webhook: the signature is verified on the raw bytes before parsing or any database access; constant-time comparison; 300 s tolerance; event-id dedupe.
 4. All queries go through the Drizzle query builder with bound parameters; `sql.raw` is never used with request data.
 5. Secrets come only from the environment; boot fails on a short `JWT_SECRET`; `Authorization`, `X-Signature` and `X-Eval-Token` headers are redacted from logs; error responses never contain stacks or SQL.

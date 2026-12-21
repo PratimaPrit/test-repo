@@ -1,0 +1,46 @@
+import { randomUUID } from 'node:crypto';
+import type { IncomingWebhookEvent } from '../../api_models/payments.js';
+import { SYSTEM, type UserActor } from '../../domain_models/actor.js';
+import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
+import { insertOrderEvent } from '../../storage_impl/order_events.js';
+import { findOrder, lockOrder, markOrderPaid, markOrderPaymentFailed } from '../../storage_impl/orders.js';
+import { recordPaymentEvent } from '../../storage_impl/payment_events.js';
+import type { AppState } from '../routes/app.js';
+import { applyTransition } from './orders.js';
+
+export type WebhookOutcome = 'processed' | 'duplicate';
+
+export function handleEvent(state: Pick<AppState, 'store'>, event: IncomingWebhookEvent): Promise<WebhookOutcome> {
+  const orderId = event.data.order_id;
+  return state.store.transaction(async (tx) => {
+    const fresh = await recordPaymentEvent(tx, {
+      id: event.id,
+      type: event.type,
+      orderId,
+      amount: event.data.amount,
+      payload: event,
+    });
+    if (!fresh) return 'duplicate';
+
+    if (event.type === 'payment.succeeded') {
+      const order = await lockOrder(tx, orderId);
+      // throwing rolls back the event row too, so the provider's retry is processed once the order exists
+      if (!order) throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
+      const paid = order.paymentStatus === 'paid' ? order : await markOrderPaid(tx, orderId);
+      await insertOrderEvent(tx, { orderId, type: 'payment', actor: SYSTEM, meta: { event_id: event.id, amount: event.data.amount } });
+      if (paid.status === 'PLACED') await applyTransition(tx, paid, 'ACCEPTED', SYSTEM);
+    } else if (event.type === 'payment.failed') {
+      await markOrderPaymentFailed(tx, orderId);
+    }
+    return 'processed';
+  });
+}
+
+export async function mockSuccessEvent(state: Pick<AppState, 'store'>, orderId: string, actor: UserActor): Promise<IncomingWebhookEvent> {
+  const order = await findOrder(state.store.conn, orderId);
+  if (!order) throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
+  if (actor.role !== 'admin' && order.customerId !== actor.id) {
+    throw new ApiErrorResponse('FORBIDDEN', 'Only the customer who placed the order can pay for it');
+  }
+  return { id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { order_id: order.id, amount: order.total } };
+}

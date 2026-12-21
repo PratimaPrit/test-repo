@@ -1,16 +1,16 @@
 import { and, count, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { offers, orders, riders } from '../src/db/schema/index.js';
-import { dispatchOrder } from '../src/modules/dispatch/service.js';
+import { offers, orders, riders } from '../src/drizzle_models/schema/index.js';
+import { dispatchOrder } from '../src/router/core/dispatch.js';
 import { area, offset, sleep, startTestApp, waitFor, type Credential, type ErrorReply, type TestApp } from './helpers.js';
 
 const ONLINE = { RIDER_OFFLINE_AFTER_MS: 60_000 };
 
 describe('dispatch without workers: direct calls race each other', () => {
   let t: TestApp;
-  const offerRows = (orderId: string) => t.deps.db.orm.select().from(offers).where(eq(offers.orderId, orderId));
+  const offerRows = (orderId: string) => t.state.store.conn.select().from(offers).where(eq(offers.orderId, orderId));
   const riderRow = async (rider: Credential) =>
-    (await t.deps.db.orm.select().from(riders).where(eq(riders.userId, rider.id)))[0];
+    (await t.state.store.conn.select().from(riders).where(eq(riders.userId, rider.id)))[0];
 
   beforeAll(async () => {
     t = await startTestApp({ ...ONLINE, OFFER_TTL_MS: 400 }, { workers: false });
@@ -21,12 +21,12 @@ describe('dispatch without workers: direct calls race each other', () => {
     const a = await t.actors({ riders: 10, restaurants: 1, customers: 1 }, { near: area(1) });
     const order = await t.paidReadyOrder(a.customers[0], a.restaurants[0]);
 
-    const outcomes = await Promise.all(Array.from({ length: 25 }, () => dispatchOrder(t.deps, order.id)));
+    const outcomes = await Promise.all(Array.from({ length: 25 }, () => dispatchOrder(t.state, order.id)));
     expect(outcomes.filter((outcome) => outcome === 'offered')).toHaveLength(1);
 
     const rows = await offerRows(order.id);
     expect(rows.map((row) => row.status)).toEqual(['PENDING']);
-    const [{ reserved }] = await t.deps.db.orm
+    const [{ reserved }] = await t.state.store.conn
       .select({ reserved: sql<number>`sum(${riders.reservedCount})`.mapWith(Number) })
       .from(riders)
       .where(inArray(riders.userId, a.riders.map((rider) => rider.id)));
@@ -37,7 +37,7 @@ describe('dispatch without workers: direct calls race each other', () => {
     const a = await t.actors({ riders: 1, restaurants: 1, customers: 1 }, { near: area(2) });
     const [rider] = a.riders;
     const order = await t.paidReadyOrder(a.customers[0], a.restaurants[0]);
-    await dispatchOrder(t.deps, order.id);
+    await dispatchOrder(t.state, order.id);
     const [offer] = await t.offers(rider);
 
     const replies = await Promise.all(Array.from({ length: 10 }, () => t.accept(rider, offer.offer_id)));
@@ -50,7 +50,7 @@ describe('dispatch without workers: direct calls race each other', () => {
     const a = await t.actors({ riders: 1, restaurants: 1, customers: 1 }, { near: area(3) });
     const [rider] = a.riders;
     const order = await t.paidReadyOrder(a.customers[0], a.restaurants[0]);
-    await dispatchOrder(t.deps, order.id);
+    await dispatchOrder(t.state, order.id);
     const [offer] = await t.offers(rider);
     await sleep(450);
 
@@ -69,7 +69,7 @@ describe('dispatch without workers: direct calls race each other', () => {
     await t.ping(nearest, offset(order.pickup, 300));
     await t.ping(middle, offset(order.pickup, 0, 800));
 
-    expect(await dispatchOrder(t.deps, order.id)).toBe('offered');
+    expect(await dispatchOrder(t.state, order.id)).toBe('offered');
     const [offer] = await offerRows(order.id);
     expect(offer.riderId).toBe(nearest.id);
     expect(Math.abs(offer.distanceM - 300)).toBeLessThan(5);
@@ -82,18 +82,18 @@ describe('dispatch without workers: direct calls race each other', () => {
     const first = await t.paidReadyOrder(a.customers[0], a.restaurants[0], { dropoff: dropoffA });
     await t.ping(busy, offset(first.pickup, 100));
     await t.ping(idle, offset(first.pickup, 3000));
-    await dispatchOrder(t.deps, first.id);
+    await dispatchOrder(t.state, first.id);
     await t.takeOffer(busy, first.id);
 
     // same pickup, dropoff 1 km from the first one: cheaper to add to the trip than to send the far idle rider
     const second = await t.paidReadyOrder(a.customers[1], a.restaurants[0], { dropoff: offset(dropoffA, 0, 1000) });
-    await dispatchOrder(t.deps, second.id);
+    await dispatchOrder(t.state, second.id);
     const [offer] = await t.offers(busy);
     expect(offer).toMatchObject({ order_id: second.id, batched_with: first.id });
 
     const accepted = await t.accept(busy, offer.offer_id);
     expect(accepted.status).toBe(200);
-    const batchIds = await t.deps.db.orm
+    const batchIds = await t.state.store.conn
       .select({ batchId: orders.batchId })
       .from(orders)
       .where(inArray(orders.id, [first.id, second.id]));
@@ -135,7 +135,7 @@ describe('dispatch with workers', () => {
     expect(second.order_id).toBe(order.id);
     expect(Date.now() - started).toBeLessThan(1500);
 
-    const rows = await t.deps.db.orm.select().from(offers).where(eq(offers.id, first.offer_id));
+    const rows = await t.state.store.conn.select().from(offers).where(eq(offers.id, first.offer_id));
     expect(rows[0].status).toBe('EXPIRED');
   });
 
@@ -149,7 +149,7 @@ describe('dispatch with workers', () => {
     await Promise.all(placed.map((order, index) => t.setStatus(a.restaurants[index % 3], order.id, 'READY')));
     const orderIds = placed.map((order) => order.id);
     const riderIds = a.riders.map((rider) => rider.id);
-    const { orm } = t.deps.db;
+    const orm = t.state.store.conn;
 
     const assignedCount = async () =>
       (await orm.select({ n: count() }).from(orders).where(and(inArray(orders.id, orderIds), isNotNull(orders.riderId))))[0].n;

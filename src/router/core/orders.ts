@@ -1,0 +1,216 @@
+import { createHash, randomUUID } from 'node:crypto';
+import type { OrderCreateRequest } from '../../api_models/orders.js';
+import { TERMINAL_STATUSES, type EnteredOrderStatus, type OrderStatus } from '../../common_enums/enums.js';
+import { travelSeconds, type Point } from '../../common_utils/geo.js';
+import type { Actor, UserActor } from '../../domain_models/actor.js';
+import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
+import type { Order, OrderItem } from '../../domain_models/order.js';
+import type { Transaction } from '../../storage_impl/database/store.js';
+import { cancelPendingOffers, hasPendingOffer } from '../../storage_impl/offers.js';
+import { insertOrderEvent } from '../../storage_impl/order_events.js';
+import {
+  findActiveOrdersOfRider,
+  findOrder,
+  findOrderByIdempotencyKey,
+  findOtherActiveOrderIds,
+  insertOrder,
+  lockOrder,
+  setOrderStatus,
+} from '../../storage_impl/orders.js';
+import { insertOutbox } from '../../storage_impl/outbox.js';
+import { finishActive, releaseSlot } from '../../storage_impl/riders.js';
+import { findUser } from '../../storage_impl/users.js';
+import type { AppState } from '../routes/app.js';
+import { canMove, partyOf, performers, TRANSITIONS } from './orders/state_machine.js';
+import { estimate } from './tracking/eta.js';
+
+// prep + pickup dwell + travel + slack: what the customer is promised at checkout
+const PROMISE_BASE_S = 900 + 120 + 300;
+
+const notFound = () => new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
+
+function canonical(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
+  if (value !== null && typeof value === 'object') {
+    const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1));
+    return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+  }
+  return JSON.stringify(value) ?? 'null';
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+function priced(body: OrderCreateRequest): { items: OrderItem[]; total: number } {
+  const given = body.items ?? [];
+  const items = given.map((item) => ({ name: item.name, quantity: item.quantity ?? 1, price: item.price ?? 0 }));
+  const itemised = given.some((item) => item.price !== undefined);
+  const total = itemised ? items.reduce((sum, item) => sum + item.price * item.quantity, 0) : (body.total ?? 0);
+  return { items, total: round2(total) };
+}
+
+export interface CreatedOrder {
+  order: Order;
+  replayed: boolean;
+}
+
+export interface OrderView {
+  order: Order;
+  etaSeconds: number | null;
+}
+
+export async function createOrder(
+  state: Pick<AppState, 'store'>,
+  customer: UserActor<'customer'>,
+  idempotencyKey: string,
+  body: OrderCreateRequest,
+): Promise<CreatedOrder> {
+  if (body.total === undefined && !body.items?.length) {
+    throw new ApiErrorResponse('VALIDATION_ERROR', 'Provide at least one item or a total', [{ path: 'body', message: 'items or total is required' }]);
+  }
+  const { conn } = state.store;
+  const restaurant = await findUser(conn, body.restaurant_id);
+  if (restaurant?.role !== 'restaurant' || restaurant.location === null) {
+    throw new ApiErrorResponse('NOT_FOUND', 'Restaurant not found');
+  }
+  const pickup = restaurant.location;
+  const dropoff = body.dropoff ?? (await storedLocation(state, customer.id));
+  const { items, total } = priced(body);
+  const requestHash = createHash('sha256')
+    .update(canonical({ restaurant_id: body.restaurant_id, items, total, dropoff: body.dropoff ?? null }))
+    .digest('hex');
+
+  const inserted = await state.store.transaction(async (tx) => {
+    const order = await insertOrder(tx, {
+      id: randomUUID(),
+      customerId: customer.id,
+      restaurantId: restaurant.id,
+      items,
+      total,
+      pickup,
+      dropoff,
+      idempotencyKey,
+      requestHash,
+      promisedInSeconds: PROMISE_BASE_S + travelSeconds(pickup, dropoff),
+    });
+    if (order) {
+      await insertOrderEvent(tx, { orderId: order.id, type: 'status', to: 'PLACED', actor: customer });
+      await insertOutbox(tx, 'order.event', { type: 'status', order_id: order.id });
+    }
+    return order;
+  });
+  if (inserted) return { order: inserted, replayed: false };
+
+  // ON CONFLICT DO NOTHING waited for the concurrent insert to commit, so the winner's row is visible now
+  const existing = await findOrderByIdempotencyKey(conn, customer.id, idempotencyKey);
+  if (existing?.requestHash !== requestHash) {
+    throw new ApiErrorResponse('IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used with a different request');
+  }
+  return { order: existing, replayed: true };
+}
+
+async function storedLocation(state: Pick<AppState, 'store'>, userId: string): Promise<Point> {
+  const user = await findUser(state.store.conn, userId);
+  if (!user?.location) {
+    throw new ApiErrorResponse('VALIDATION_ERROR', 'A dropoff location is required', [{ path: 'body/dropoff', message: 'is required' }]);
+  }
+  return user.location;
+}
+
+export interface TrackingContext {
+  riderPos: Point | null;
+  siblings: Order[];
+}
+
+export async function trackingContext(state: Pick<AppState, 'store' | 'locations'>, order: Order): Promise<TrackingContext> {
+  if (order.riderId === null || TERMINAL_STATUSES.includes(order.status)) return { riderPos: null, siblings: [] };
+  const [riderPos, active] = await Promise.all([
+    state.locations.position(order.riderId),
+    findActiveOrdersOfRider(state.store.conn, order.riderId),
+  ]);
+  return { riderPos, siblings: active.filter((other) => other.id !== order.id) };
+}
+
+export async function viewOf(state: Pick<AppState, 'store' | 'locations'>, order: Order): Promise<OrderView> {
+  const { riderPos, siblings } = await trackingContext(state, order);
+  return { order, etaSeconds: estimate(order, riderPos, siblings, Date.now()) };
+}
+
+// Readable by the order's parties and by a rider currently holding an offer for it.
+export async function getOrderFor(state: Pick<AppState, 'store'>, orderId: string, actor: UserActor): Promise<Order> {
+  const order = await findOrder(state.store.conn, orderId);
+  if (!order) throw notFound();
+  const allowed =
+    partyOf(order, actor) !== null || (actor.role === 'rider' && (await hasPendingOffer(state.store.conn, order.id, actor.id)));
+  if (!allowed) throw new ApiErrorResponse('FORBIDDEN', 'You are not a party to this order');
+  return order;
+}
+
+export function transition(
+  state: Pick<AppState, 'store'>,
+  orderId: string,
+  target: OrderStatus,
+  actor: UserActor,
+  reason?: string,
+): Promise<Order> {
+  return state.store.transaction(async (tx) => {
+    const order = await lockOrder(tx, orderId);
+    if (!order) throw notFound();
+    const party = partyOf(order, actor);
+    if (party === null) throw new ApiErrorResponse('FORBIDDEN', 'You are not a party to this order');
+    if (target === order.status) return order;
+    // legality before role, so an illegal jump is a 409 for every caller
+    if (!canMove(order.status, target)) {
+      throw new ApiErrorResponse('ILLEGAL_TRANSITION', `Cannot move an order from ${order.status} to ${target}`, [
+        { from: order.status, to: target, allowed: TRANSITIONS[order.status] },
+      ]);
+    }
+    if (!performers(order.status, target).includes(party)) {
+      throw new ApiErrorResponse('FORBIDDEN', `A ${party} may not move this order to ${target}`);
+    }
+    return applyTransition(tx, order, target, actor, reason);
+  });
+}
+
+// Caller holds the order row lock and has established that `target` is legal for `actor`.
+// Lock order everywhere: order row -> offer row -> rider row.
+export async function applyTransition(
+  tx: Transaction,
+  order: Order,
+  target: EnteredOrderStatus,
+  actor: Actor,
+  reason?: string,
+): Promise<Order> {
+  if (target === 'ACCEPTED' && order.paymentStatus !== 'paid') {
+    throw new ApiErrorResponse('PAYMENT_REQUIRED', 'The order can be accepted only after payment succeeds');
+  }
+  if (target === 'PICKED_UP' && order.riderId === null) {
+    throw new ApiErrorResponse('NO_RIDER_ASSIGNED', 'No rider is assigned to this order yet');
+  }
+
+  const cancellation = target === 'CANCELLED' ? { reason: reason ?? null, by: actor.role } : undefined;
+  const updated = await setOrderStatus(tx, order.id, target, cancellation);
+
+  if (target === 'READY') await insertOutbox(tx, 'dispatch.requested', { order_id: order.id });
+  if (target === 'CANCELLED') {
+    for (const offer of await cancelPendingOffers(tx, order.id)) await releaseSlot(tx, offer.riderId);
+  }
+  const freedRider = target === 'DELIVERED' || target === 'CANCELLED' ? order.riderId : null;
+  if (freedRider !== null) await finishActive(tx, freedRider);
+
+  await insertOrderEvent(tx, {
+    orderId: order.id,
+    type: 'status',
+    from: order.status,
+    to: target,
+    actor,
+    meta: reason === undefined ? {} : { reason },
+  });
+  await insertOutbox(tx, 'order.event', { type: 'status', order_id: order.id });
+  if (freedRider !== null) {
+    // the rider's remaining orders now have a shorter route
+    for (const otherId of await findOtherActiveOrderIds(tx, freedRider, order.id)) {
+      await insertOutbox(tx, 'order.event', { type: 'route', order_id: otherId });
+    }
+  }
+  return updated;
+}

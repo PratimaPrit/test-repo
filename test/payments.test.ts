@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { and, count, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { orderEvents, paymentEvents } from '../src/db/schema/index.js';
-import { sign } from '../src/modules/payments/signature.js';
+import { orderEvents, paymentEvents } from '../src/drizzle_models/schema/index.js';
+import { sign } from '../src/router/services/authentication/webhook.js';
 import { startTestApp, WEBHOOK_SECRET, type Actors, type ErrorReply, type TestApp } from './helpers.js';
 
 describe('payment webhook', () => {
@@ -67,7 +67,7 @@ describe('payment webhook', () => {
     expect(first.body).toEqual({ received: true });
     expect([second.status, second.body]).toEqual([200, { received: true, duplicate: true }]);
 
-    const { orm } = t.deps.db;
+    const orm = t.state.store.conn;
     const [{ n: stored }] = await orm.select({ n: count() }).from(paymentEvents).where(eq(paymentEvents.id, event.id));
     const [{ n: acceptedEvents }] = await orm
       .select({ n: count() })
@@ -80,7 +80,7 @@ describe('payment webhook', () => {
     const event = succeeded(randomUUID());
     const res = await t.webhook(event);
     expect([res.status, (res.body as ErrorReply).error.code]).toEqual([404, 'ORDER_NOT_FOUND']);
-    const [{ n }] = await t.deps.db.orm.select({ n: count() }).from(paymentEvents).where(eq(paymentEvents.id, event.id));
+    const [{ n }] = await t.state.store.conn.select({ n: count() }).from(paymentEvents).where(eq(paymentEvents.id, event.id));
     expect(n).toBe(0);
   });
 

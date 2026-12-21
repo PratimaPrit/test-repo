@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { orders } from '../src/db/schema/index.js';
-import { validateAnswer } from '../src/modules/support/rules.js';
+import { orders } from '../src/drizzle_models/schema/index.js';
+import { validateAnswer } from '../src/router/core/support/rules.js';
 import { startTestApp, type Actors, type ErrorReply, type TestApp } from './helpers.js';
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
@@ -30,7 +30,7 @@ describe('support assistant (rules path, no API key)', () => {
 
   it('classifies a slow kitchen as the reason an order is late', async () => {
     const order = await t.paidReadyOrder(a.customers[1], a.restaurants[0]);
-    await t.deps.db.orm
+    await t.state.store.conn
       .update(orders)
       .set({ createdAt: minutesAgo(26), paidAt: minutesAgo(25), acceptedAt: minutesAgo(25), readyAt: minutesAgo(5), promisedAt: minutesAgo(10) })
       .where(eq(orders.id, order.id));

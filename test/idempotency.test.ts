@@ -1,6 +1,6 @@
 import { count } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { orderEvents, orders } from '../src/db/schema/index.js';
+import { orderEvents, orders } from '../src/drizzle_models/schema/index.js';
 import { NEAR, startTestApp, type Actors, type ErrorReply, type TestApp } from './helpers.js';
 
 describe('idempotent order creation', () => {
@@ -26,8 +26,8 @@ describe('idempotent order creation', () => {
     expect(new Set(replies.map((r) => r.body.id)).size).toBe(1);
     expect(replies.filter((r) => r.headers['idempotent-replayed'] === 'true')).toHaveLength(19);
 
-    const [{ n: rows }] = await t.deps.db.orm.select({ n: count() }).from(orders);
-    const [{ n: events }] = await t.deps.db.orm.select({ n: count() }).from(orderEvents);
+    const [{ n: rows }] = await t.state.store.conn.select({ n: count() }).from(orders);
+    const [{ n: events }] = await t.state.store.conn.select({ n: count() }).from(orderEvents);
     expect([rows, events]).toEqual([1, 1]);
   });
 

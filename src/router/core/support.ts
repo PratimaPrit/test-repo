@@ -1,0 +1,65 @@
+import type { SupportAskResponse } from '../../api_models/support.js';
+import type { SupportIntent } from '../../common_enums/enums.js';
+import type { UserActor } from '../../domain_models/actor.js';
+import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
+import type { Order } from '../../domain_models/order.js';
+import { findOrder, findRecentOrdersOfCustomer } from '../../storage_impl/orders.js';
+import type { AppState } from '../routes/app.js';
+import { rulesAnswer, validateAnswer } from './support/rules.js';
+import { makeTools, type SupportTools } from './support/tools.js';
+
+type SupportDeps = Pick<AppState, 'store' | 'locations' | 'llm'>;
+
+const LATE_QUESTION = /late|delay|long|slow|why/i;
+const intentOf = (question: string): SupportIntent => (LATE_QUESTION.test(question) ? 'why_late' : 'where_is_my_order');
+
+async function resolveOrder(state: SupportDeps, caller: UserActor, orderId: string | undefined): Promise<Order | undefined> {
+  const { conn } = state.store;
+  if (orderId !== undefined) {
+    const order = await findOrder(conn, orderId);
+    // same response for "does not exist" and "not yours": the endpoint must not confirm other customers' order ids
+    if (!order || (caller.role !== 'admin' && order.customerId !== caller.id)) {
+      throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
+    }
+    return order;
+  }
+  if (caller.role === 'admin') {
+    throw new ApiErrorResponse('VALIDATION_ERROR', 'order_id is required for admin callers', [{ path: 'body/order_id', message: 'is required' }]);
+  }
+  return (await findRecentOrdersOfCustomer(conn, caller.id, 1)).at(0);
+}
+
+const lookedUp = (tools: SupportTools, orderId: string) =>
+  tools.calls.some((call) => call.name === 'get_order_status' && (call.input as { order_id?: string }).order_id === orderId);
+
+export async function ask(state: SupportDeps, caller: UserActor, question: string, orderId?: string): Promise<SupportAskResponse> {
+  const intent = intentOf(question);
+  const order = await resolveOrder(state, caller, orderId);
+  if (!order) {
+    return {
+      answer: "I couldn't find any orders on your account.",
+      order_id: null,
+      status: null,
+      eta_seconds: null,
+      intent,
+      delay: null,
+      source: 'rules',
+      tool_calls: [],
+    };
+  }
+
+  // The structured fields always come from these deterministic reads, never from model text.
+  const facts = makeTools(state, caller);
+  const [report, delay] = await Promise.all([facts.getOrderStatus(order.id), facts.getDelayAnalysis(order.id)]);
+  if ('error' in report || 'error' in delay) throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
+  const answered = { order_id: order.id, status: report.status, eta_seconds: report.eta_seconds, intent, delay };
+
+  if (state.llm) {
+    const tools = makeTools(state, caller);
+    const text = await state.llm.answer({ question, orderId: order.id, tools });
+    if (text !== null && validateAnswer(text, report.status) && lookedUp(tools, order.id)) {
+      return { ...answered, answer: text, source: 'llm', tool_calls: [...tools.calls] };
+    }
+  }
+  return { ...answered, answer: rulesAnswer(report, delay, intent), source: 'rules', tool_calls: [...facts.calls] };
+}

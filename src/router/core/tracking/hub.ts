@@ -1,0 +1,142 @@
+import type { TrackingEvent } from '../../../api_models/tracking.js';
+import { TERMINAL_STATUSES, type TrackEventType } from '../../../common_enums/enums.js';
+import type { Point } from '../../../common_utils/geo.js';
+import type { Order } from '../../../domain_models/order.js';
+import { findOrder } from '../../../storage_impl/orders.js';
+import { subscribeTracking } from '../../../storage_impl/redis/pub_sub.js';
+import type { AppState } from '../../routes/app.js';
+import { etaAt } from '../../types/transformers.js';
+import { trackingContext } from '../orders.js';
+import { estimate } from './eta.js';
+
+// `final` is true for the last event of a finished order; the stream should end after it.
+export type Listener = (event: TrackingEvent, final: boolean) => void;
+
+export interface TrackingHub {
+  start(): Promise<void>;
+  stop(): Promise<void>;
+  subscribe(orderId: string, listener: Listener): () => void;
+  snapshot(orderId: string): Promise<TrackingEvent | undefined>;
+  readonly streams: number;
+}
+
+interface Loaded {
+  order: Order;
+  siblings: Order[];
+  riderPos: Point | null;
+}
+
+interface Entry {
+  listeners: Set<Listener>;
+  loaded?: Loaded;
+  // serializes reloads and emits for one order so events leave in the order they were applied
+  tail: Promise<unknown>;
+}
+
+type HubState = Pick<AppState, 'store' | 'redis' | 'locations' | 'log'>;
+
+const isTerminal = (order: Order) => TERMINAL_STATUSES.includes(order.status);
+
+function toEvent(type: TrackEventType, { order, siblings, riderPos }: Loaded): TrackingEvent {
+  const etaSeconds = estimate(order, riderPos, siblings, Date.now());
+  return {
+    type,
+    order_id: order.id,
+    status: order.status,
+    rider_id: order.riderId,
+    rider_location: riderPos && { lat: riderPos.lat, lng: riderPos.lng },
+    eta_seconds: etaSeconds,
+    eta_minutes: etaSeconds === null ? null : Math.ceil(etaSeconds / 60),
+    eta_at: etaAt(etaSeconds),
+    ts: new Date().toISOString(),
+  };
+}
+
+export function makeHub(state: HubState): TrackingHub {
+  const entries = new Map<string, Entry>();
+  const ordersByRider = new Map<string, Set<string>>();
+  let streams = 0;
+  let unsubscribe: (() => Promise<void>) | undefined;
+
+  function reindex(orderId: string, before: string | null | undefined, after: string | null) {
+    if (before === after) return;
+    if (before) ordersByRider.get(before)?.delete(orderId);
+    if (after) ordersByRider.set(after, (ordersByRider.get(after) ?? new Set()).add(orderId));
+  }
+
+  // Messages are only notifications: state is always re-read, so duplicates and reordering are harmless.
+  async function reload(orderId: string, entry: Entry): Promise<Loaded | undefined> {
+    const order = await findOrder(state.store.conn, orderId);
+    if (!order) return undefined;
+    const context = await trackingContext(state, order);
+    reindex(orderId, entry.loaded?.order.riderId, isTerminal(order) ? null : order.riderId);
+    entry.loaded = { order, ...context };
+    return entry.loaded;
+  }
+
+  function enqueue<T>(entry: Entry, task: () => Promise<T>): Promise<T> {
+    const run = entry.tail.then(task);
+    entry.tail = run.catch((err: unknown) => state.log.error({ err }, 'tracking_update_failed'));
+    return run;
+  }
+
+  function emit(entry: Entry, event: TrackingEvent, final: boolean) {
+    for (const listener of entry.listeners) listener(event, final);
+  }
+
+  return {
+    async start() {
+      unsubscribe = await subscribeTracking(state.redis.subscriber, {
+        onOrderSignal(orderId, signal) {
+          const entry = entries.get(orderId);
+          if (!entry) return;
+          void enqueue(entry, async () => {
+            const loaded = await reload(orderId, entry);
+            if (loaded) emit(entry, toEvent(signal.type, loaded), isTerminal(loaded.order));
+          });
+        },
+        onRiderLocation(riderId, at) {
+          for (const orderId of ordersByRider.get(riderId) ?? []) {
+            const entry = entries.get(orderId);
+            if (!entry?.loaded) continue;
+            entry.loaded.riderPos = { lat: at.lat, lng: at.lng };
+            emit(entry, toEvent('location', entry.loaded), false);
+          }
+        },
+      });
+    },
+
+    async stop() {
+      await unsubscribe?.();
+      unsubscribe = undefined;
+    },
+
+    subscribe(orderId, listener) {
+      const entry = entries.get(orderId) ?? { listeners: new Set(), tail: Promise.resolve() };
+      entries.set(orderId, entry);
+      entry.listeners.add(listener);
+      streams += 1;
+      return () => {
+        if (!entry.listeners.delete(listener)) return;
+        streams -= 1;
+        if (entry.listeners.size > 0) return;
+        entries.delete(orderId);
+        reindex(orderId, entry.loaded?.order.riderId, null);
+      };
+    },
+
+    // Call after subscribe(): queued behind any signal already in flight, so nothing is missed in between.
+    snapshot(orderId) {
+      const entry = entries.get(orderId);
+      if (!entry) return Promise.resolve(undefined);
+      return enqueue(entry, async () => {
+        const loaded = await reload(orderId, entry);
+        return loaded && toEvent('snapshot', loaded);
+      });
+    },
+
+    get streams() {
+      return streams;
+    },
+  };
+}

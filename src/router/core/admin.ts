@@ -1,0 +1,41 @@
+import type { DelayReportResponse, StatsResponse } from '../../api_models/admin.js';
+import type { DelayReason } from '../../common_enums/enums.js';
+import { countExpiredOffers } from '../../storage_impl/offers.js';
+import { countOrdersByStatus, countWaitingOrders, dispatchLatencyLastHour, findOrdersCreatedSince } from '../../storage_impl/orders.js';
+import { countOutbox } from '../../storage_impl/outbox.js';
+import type { AppState } from '../routes/app.js';
+import { classifyDelay } from './support/delay.js';
+
+export async function delayReport(state: Pick<AppState, 'store'>, sinceHours: number, limit: number): Promise<DelayReportResponse> {
+  const { conn } = state.store;
+  const recent = await findOrdersCreatedSince(conn, sinceHours, limit);
+  const expired = await countExpiredOffers(conn, recent.map((order) => order.id));
+  const now = new Date();
+  const delayed = recent
+    .map((order) => ({ order_id: order.id, status: order.status, ...classifyDelay(order, expired.get(order.id) ?? 0, now) }))
+    .filter((row) => row.is_late || row.reason_code !== 'ON_TIME');
+  const summary: Partial<Record<DelayReason, number>> = {};
+  for (const row of delayed) summary[row.reason_code] = (summary[row.reason_code] ?? 0) + 1;
+  return { summary, orders: delayed };
+}
+
+export async function stats(state: Pick<AppState, 'store' | 'queue' | 'locations' | 'hub'>): Promise<StatsResponse> {
+  const { conn } = state.store;
+  const [byStatus, waiting, online, queue, outboxPending, latency] = await Promise.all([
+    countOrdersByStatus(conn),
+    countWaitingOrders(conn),
+    state.locations.onlineCount(),
+    state.queue.counts(),
+    countOutbox(conn),
+    dispatchLatencyLastHour(conn),
+  ]);
+  return {
+    orders_by_status: Object.fromEntries(byStatus.map((row) => [row.status, row.n])),
+    waiting_orders: waiting,
+    online_riders: online,
+    queue,
+    outbox_pending: outboxPending,
+    dispatch_latency_ms: latency,
+    sse_connections: state.hub.streams,
+  };
+}

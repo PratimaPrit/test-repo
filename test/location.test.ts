@@ -18,7 +18,7 @@ describe('rider locations and offline detection', () => {
     await t.ping(far, offset(centre, 900));
     await t.ping(near, offset(centre, 200));
 
-    const found = await t.deps.locations.nearby(centre, 2000, 10);
+    const found = await t.state.locations.nearby(centre, 2000, 10);
     expect(found.map((rider) => rider.id)).toEqual([near.id, far.id]);
     expect(Math.abs(found[0].distM - 200)).toBeLessThan(5);
     expect(Math.abs(found[1].distM - 900)).toBeLessThan(5);
