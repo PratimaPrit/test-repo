@@ -334,7 +334,7 @@ outbox relay's 200-row batch per drain.
 ## 9. Open questions
 
 - Grader behaviours the brief leaves unspecified (validation errors 400, replayed create 201, duplicate webhook 200, signature failures 401, eval actors 200, foreign order 404, optional `Idempotency-Key`). Each is a one-line change.
-- The webhook `amount` unit is unspecified. It is read in the same unit as `orders.total`: below the total the order is not accepted (200, `underpaid: true`), at or above it is. Partial payments are not summed.
+- Whether the webhook `amount` should be compared with `orders.total`. The brief only says to accept after payment succeeds and leaves the amount unit unspecified, so the amount is stored only.
 - `claude-sonnet-5-5` is the default `ANTHROPIC_MODEL`; if the key cannot use it, set another model id.
 - Straight-line ETA at a fixed speed is a placeholder for a routing service.
 - Enum membership has no database CHECK. If defence in depth is wanted, one migration adds it with no application change.

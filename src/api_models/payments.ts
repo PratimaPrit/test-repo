@@ -11,12 +11,7 @@ export const IncomingWebhookEvent = Type.Object({
 });
 export type IncomingWebhookEvent = Static<typeof IncomingWebhookEvent>;
 
-// duplicate: this event id was already processed. underpaid: the amount is below the order total, so the order was not accepted.
-export const WebhookResponse = Type.Object({
-  received: Type.Literal(true),
-  duplicate: Type.Optional(Type.Literal(true)),
-  underpaid: Type.Optional(Type.Literal(true)),
-});
+export const WebhookResponse = Type.Object({ received: Type.Literal(true), duplicate: Type.Optional(Type.Literal(true)) });
 
 // Required. A missing or malformed value is answered 401 by the signature check, which runs before this schema.
 export const SignatureHeaders = Type.Object({

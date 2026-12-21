@@ -385,7 +385,7 @@ Body:
 - 200 `{"received": true}`.
 - An event id seen before → `WEBHOOK_DUPLICATE_STATUS` (default 200) `{"received": true, "duplicate": true}`, no other effect.
 - Errors: 401 `INVALID_SIGNATURE` (missing or malformed header, wrong digest), 401 `SIGNATURE_EXPIRED`, 400 `VALIDATION_ERROR` (signed body is not JSON or fails the schema), 404 `ORDER_NOT_FOUND` (`payment.succeeded` for an unknown order; the event is not recorded, so a retry can succeed), 413 `PAYLOAD_TOO_LARGE` (over 64 KB).
-- `amount` must cover the order's `total` (same unit as `total`; more is accepted). A `payment.succeeded` below the total is stored and answered 200 `{"received": true, "underpaid": true}`, and the order stays unpaid and is not accepted. A later event for the full amount accepts it.
+- `amount` is stored, not compared with the order's `total`: a verified `payment.succeeded` is what accepts the order.
 
 Signing with openssl:
 
@@ -555,7 +555,7 @@ npm run typecheck
 npm test
 ```
 
-12 files, 72 tests. They are integration tests: vitest runs them one file at a
+12 files, 70 tests. They are integration tests: vitest runs them one file at a
 time against the real Postgres and Redis started by `npm run infra`, with no
 mocks of either. `test/helpers.ts` builds the app with short timers
 (`OFFER_TTL_MS=400`, `RIDER_OFFLINE_AFTER_MS=600`, `DISPATCH_SWEEP_MS=100`),
@@ -568,7 +568,7 @@ uses a real socket.
 | `test/auth.test.ts` | Missing, foreign-secret, `alg: none` and query-string tokens are 401, also when the body is invalid; a v7 or nil UUID that matches nothing is 404; the role permission matrix (a role without the route's permission is 403); cross-customer and cross-rider access is refused; no admin self-registration; register, login, duplicate email. |
 | `test/state-machine.test.ts` | Full legal path to `DELIVERED`; illegal jumps are 409; unpaid accept is 402; customer cancel only before `READY`; a repeat of the current status is 200 only for a role that may make the move and 409 on a finished order; cancelling a paid order leaves `refund_due`; cancel frees the rider. |
 | `test/idempotency.test.ts` | 20 parallel creates with one key give one order; same key with another body is 422; no header creates a new order each time; alias field names and numeric `total`. |
-| `test/payments.test.ts` | Valid signature accepts and pays the order; flipped digit, altered body, old timestamp and missing header are 401; a repeated event id is processed once; unknown order is 404 and does not consume the id; a payment for a cancelled order leaves `refund_due`; an amount below the total does not accept the order, an amount above it does; malformed signed event is 400. |
+| `test/payments.test.ts` | Valid signature accepts and pays the order; flipped digit, altered body, old timestamp and missing header are 401; a repeated event id is processed once; unknown order is 404 and does not consume the id; a payment for a cancelled order leaves `refund_due`; malformed signed event is 400. |
 | `test/location.test.ts` | `nearby` returns riders nearest first; a ping marks the rider online; out-of-range coordinates are 400; a silent rider goes offline and gets no offer. |
 | `test/dispatch-race.test.ts` | 25 racing dispatches give one pending offer; 10 parallel accepts assign once; accept after expiry is 409 and releases the slot; nearest idle rider first; batching; expiry re-offers to another rider; 10 riders and 30 orders never double-assign or exceed capacity. |
 | `test/tracking.test.ts` | Stream order `snapshot`, `status`, `assignment`, falling `location` ETAs, end on `DELIVERED`; non-party is 404; per-user stream cap. |
@@ -637,7 +637,7 @@ Behaviours the brief does not specify, chosen as follows. Each is a one-line cha
 - `Idempotency-Key` is optional on `POST /api/orders`; a request without it is accepted and not deduplicated.
 - A successful payment webhook moves `PLACED → ACCEPTED` automatically, and a later restaurant `ACCEPTED` call is a retry that returns 200. This satisfies both readings of "only accept the order after payment succeeds".
 - Only location pings keep a rider online. Eval-created riders start online at a random point near `near` for 60 s.
-- The webhook `amount` is in the same unit as the order's `total`. A payment below the total does not accept the order; it is acknowledged with 200 so the provider does not retry it. An amount above the total is accepted, so a grader that sends minor units still passes.
+- The webhook `amount` is stored, not compared with `total`. The brief says to accept the order after payment succeeds and does not define the amount's unit, so a verified `payment.succeeded` event is the condition.
 - ETA uses straight-line distance × 1.3 at 6.9 m/s plus fixed dwell times; there is no road routing.
 - `claude-sonnet-5-5` is the default model; if the API rejects it, set `ANTHROPIC_MODEL`. No code change.
 - Enums are application-only (plain `text` columns, no membership CHECK), typed end to end and validated once at the HTTP boundary; there is no read-side check, so the database will store any string a manual write gives it.
