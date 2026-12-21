@@ -59,7 +59,7 @@ export async function mkApp(state: AppState): Promise<FastifyInstance> {
       directives: { defaultSrc: ["'self'"], imgSrc: ["'self'", 'data:'], styleSrc: ["'self'", "'unsafe-inline'"] },
     },
   });
-  const origins = conf.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean);
+  const origins = (conf.CORS_ORIGINS ?? '').split(',').map((origin) => origin.trim()).filter(Boolean);
   if (origins.length > 0) await app.register(cors, { origin: origins });
 
   if (conf.RATE_LIMIT_ENABLED) {

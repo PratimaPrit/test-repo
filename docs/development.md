@@ -11,7 +11,8 @@ npm run infra            # postgres:16 on host port 54329, redis:7 on host port 
 npm run dev              # tsx watch src/server.ts; loads .env when present
 ```
 
-The default `PORT` is 8080; override it in `.env` if that port is occupied.
+`.env.example` holds every setting the server needs, with `PORT=8080`; change it in `.env` if that port is occupied.
+The server has no built-in defaults, so a key removed from `.env` stops it at boot ([Configuration](configuration.md)).
 Migrations are applied at boot by Drizzle's migrator under
 `pg_advisory_lock(727274)`. After changing a file in `src/drizzle_models/schema/`, run
 `npm run db:generate -- <name>` to generate the next SQL file under

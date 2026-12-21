@@ -17,7 +17,6 @@ import { metresToLat, metresToLng, type Point } from '../src/common_utils/geo.js
 const WEBHOOK_SECRET_VALUE = 'whsec_test_secret';
 // what a test signs webhook bodies with; the app under test is configured with the same value
 export const WEBHOOK_SECRET = new Secret(WEBHOOK_SECRET_VALUE);
-export const JWT_SECRET = 'test-jwt-secret-that-is-long-enough-0123456789';
 export const NEAR: Point = { lat: 12.9716, lng: 77.5946 };
 
 export const offset = (from: Point, northM: number, eastM = 0): Point => ({
@@ -111,23 +110,41 @@ export interface TestApp {
 // the model is unreachable here (nothing listens on port 1) and support answers come from the rules path at once.
 process.env.ANTHROPIC_BASE_URL ??= 'http://127.0.0.1:1';
 
-const DEFAULTS: SettingsInput = {
-  ANTHROPIC_API_KEY: 'test-key',
+// What the app under test is started with. Nothing is filled in by the app, so every setting is given here: short
+// timers so expiry and offline detection happen within a test, the test hooks on, and Redis database 1 so a local dev
+// server on database 0 is left alone.
+export const TEST_SETTINGS: SettingsInput = {
+  PORT: 0,
+  HOST: '127.0.0.1',
   DATABASE_URL: process.env.DATABASE_URL ?? 'postgres://tomato:tomato@localhost:54329/tomato',
   REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:63799/1',
-  JWT_SECRET,
+  JWT_SECRET: 'test-jwt-secret-that-is-long-enough-0123456789',
   WEBHOOK_SECRET: WEBHOOK_SECRET_VALUE,
-  OFFER_TTL_MS: 400,
-  RIDER_OFFLINE_AFTER_MS: 600,
-  DISPATCH_SWEEP_MS: 100,
-  RATE_LIMIT_ENABLED: false,
+  WEBHOOK_TOLERANCE_S: 300,
+  WEBHOOK_DUPLICATE_STATUS: 200,
   EVAL_HOOKS_ENABLED: true,
   MOCK_PAYMENTS_ENABLED: true,
+  ANTHROPIC_API_KEY: 'test-key',
+  ANTHROPIC_MODEL: 'claude-sonnet-5-5',
+  LLM_TIMEOUT_MS: 8000,
+  ROLE: 'all',
+  OFFER_TTL_MS: 400,
+  RIDER_OFFLINE_AFTER_MS: 600,
+  DISPATCH_RADIUS_M: 5000,
+  DISPATCH_MAX_RADIUS_M: 20000,
+  DISPATCH_SWEEP_MS: 100,
+  DISPATCH_CONCURRENCY: 20,
+  TRACK_STREAMS_PER_USER: 100,
+  TRACK_REFRESH_MS: 15000,
+  RATE_LIMIT_ENABLED: false,
+  RATE_LIMIT_MAX: 1200,
+  TRUST_PROXY: false,
+  PG_POOL_MAX: 20,
   LOG_LEVEL: 'silent',
 };
 
 export async function startTestApp(overrides: SettingsInput = {}, { workers = true } = {}): Promise<TestApp> {
-  const conf = loadSettings({ ...DEFAULTS, ...overrides });
+  const conf = loadSettings({ ...TEST_SETTINGS, ...overrides });
   await migrate(conf);
   const state = await buildAppState(conf);
   await state.store.conn.execute(

@@ -13,7 +13,8 @@ Railway steps:
 1. `npm i -g @railway/cli`, then `railway login` (interactive).
 2. `railway init --name tomato-live`.
 3. Add a Postgres and a Redis service to the project (CLI or dashboard; confirm the subcommand with `railway --help`).
-4. Set variables on the app service:
+4. Set variables on the app service. The server has no built-in defaults, so every key in `.env.example` must be
+   set; a missing one stops the deploy at boot with a message naming it. Copy `.env.example` and change these:
 
    ```
    DATABASE_URL=${{Postgres.DATABASE_URL}}
@@ -27,6 +28,12 @@ Railway steps:
    ADMIN_EMAIL=<email>
    ADMIN_PASSWORD=<password>
    ```
+
+   Leave `PORT` out: Railway provides it. The rest keep their `.env.example` values:
+   `HOST`, `WEBHOOK_TOLERANCE_S`, `WEBHOOK_DUPLICATE_STATUS`, `ANTHROPIC_MODEL`, `LLM_TIMEOUT_MS`, `ROLE`,
+   `OFFER_TTL_MS`, `RIDER_OFFLINE_AFTER_MS`, `DISPATCH_RADIUS_M`, `DISPATCH_MAX_RADIUS_M`, `DISPATCH_SWEEP_MS`,
+   `DISPATCH_CONCURRENCY`, `TRACK_STREAMS_PER_USER`, `TRACK_REFRESH_MS`, `RATE_LIMIT_ENABLED`, `RATE_LIMIT_MAX`,
+   `PG_POOL_MAX`, `LOG_LEVEL`.
 
 5. `railway up`.
 6. Generate a public domain for the app service (CLI or dashboard) and record it above.

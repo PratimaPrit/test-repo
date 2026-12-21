@@ -218,7 +218,7 @@ Body:
 - `payment.failed`: sets `payment_status = failed` when currently `pending`.
 - Any other `type` is stored with no effect.
 - 200 `{"received": true}`.
-- An event id seen before has no second effect. By default it is acknowledged: 200 `{"received": true, "duplicate": true}`. With `WEBHOOK_DUPLICATE_STATUS=409` it is refused: 409 `DUPLICATE_EVENT` in the standard error envelope.
+- An event id seen before has no second effect. With `WEBHOOK_DUPLICATE_STATUS=200` it is acknowledged: 200 `{"received": true, "duplicate": true}`. With `WEBHOOK_DUPLICATE_STATUS=409` it is refused: 409 `DUPLICATE_EVENT` in the standard error envelope.
 - A captured request that is sent again later is refused by its timestamp: older than `WEBHOOK_TOLERANCE_S` → 401 `SIGNATURE_EXPIRED`.
 - Errors: 401 `INVALID_SIGNATURE` (missing or malformed header, wrong digest), 401 `SIGNATURE_EXPIRED`, 400 `VALIDATION_ERROR` (signed body is not JSON or fails the schema), 404 `ORDER_NOT_FOUND` (`payment.succeeded` for an unknown order; the event is not recorded, so a retry can succeed), 413 `PAYLOAD_TOO_LARGE` (over 64 KB).
 - `amount` is stored, not compared with the order's `total`: a verified `payment.succeeded` is what accepts the order.
@@ -408,6 +408,6 @@ Behaviours the brief does not specify, chosen as follows. Each is a one-line cha
 - Only location pings keep a rider online. Eval-created riders start online at a random point near `near` for 60 s.
 - The webhook `amount` is stored, not compared with `total`. The brief says to accept the order after payment succeeds and does not define the amount's unit, so a verified `payment.succeeded` event is the condition.
 - ETA uses straight-line distance × 1.3 at 6.9 m/s plus fixed dwell times; there is no road routing.
-- `claude-sonnet-5-5` is the default model; if the API rejects it, set `ANTHROPIC_MODEL`. No code change.
+- `claude-sonnet-5-5` is the model in `.env.example`; if the API rejects it, set another in `ANTHROPIC_MODEL`. No code change.
 - Enums are application-only (plain `text` columns, no membership CHECK), typed end to end and validated once at the HTTP boundary; there is no read-side check, so the database will store any string a manual write gives it.
 

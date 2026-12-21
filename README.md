@@ -76,7 +76,8 @@ npm run dev              # starts the server on http://localhost:8080
 - `npm run infra` starts `postgres:16` on host port 54329 and `redis:7` on host port 63799.
 - `npm run dev` loads `.env`, applies the database migrations and starts the API and the background worker in one process, with reload on change.
 - To use the demo page and the simulator, also set `EVAL_HOOKS_ENABLED=true` and `MOCK_PAYMENTS_ENABLED=true` in `.env`.
-- If port 8080 is taken, set `PORT` in `.env`.
+- If port 8080 is taken, change `PORT` in `.env`.
+- The server has no built-in defaults: `.env.example` lists every setting, and a missing one stops it at boot.
 
 More in [Development](docs/development.md) and [Configuration](docs/configuration.md).
 
@@ -140,7 +141,7 @@ flowchart LR
 
 - **Postgres** is the source of truth for orders, offers and payments.
 - **Redis** holds rider positions, carries notifications to open tracking streams, and backs the job queue and the rate limiter.
-- **One codebase, two roles.** `ROLE=api` serves HTTP, `ROLE=worker` runs dispatch and the sweepers, and `ROLE=all` (the default) runs both in one process.
+- **One codebase, two roles.** `ROLE=api` serves HTTP, `ROLE=worker` runs dispatch and the sweepers, and `ROLE=all` runs both in one process.
 
 The parts, the code layout and the conventions are described in [Architecture](docs/architecture.md). The reasoning, scale estimates, trade-offs and failure modes are in the [design document](docs/design/tomato-live.md).
 
@@ -191,7 +192,7 @@ Request and response bodies, error codes and the event stream format are in the 
 | [API reference](docs/api.md) | Every route, request and response, error codes, the event stream, the test hooks, and the choices made where the brief was silent. |
 | [Architecture](docs/architecture.md) | How the parts fit together, the module map and the code conventions. |
 | [Design document](docs/design/tomato-live.md) | Requirements, scale estimates, data model, trade-offs and failure modes. |
-| [Configuration](docs/configuration.md) | Every environment variable with its default. |
+| [Configuration](docs/configuration.md) | Every environment variable and what it controls. |
 | [Development](docs/development.md) | Local setup, npm scripts and schema changes. |
 | [Testing](docs/testing.md) | What each test file proves, and the load simulator. |
 | [Security](docs/security.md) | The security rules the implementation holds and where each is enforced. |

@@ -4,7 +4,7 @@ import { orders } from '../src/drizzle_models/schema/index.js';
 import type { OrderId } from '../src/common_utils/id_type.js';
 import { loadSettings } from '../src/router/configs/settings.js';
 import { delayReport } from '../src/router/core/admin.js';
-import { startTestApp, type Actors, type ErrorReply, type TestApp } from './helpers.js';
+import { startTestApp, TEST_SETTINGS, type Actors, type ErrorReply, type TestApp } from './helpers.js';
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
 
@@ -139,7 +139,7 @@ describe('support assistant (rules path, model unreachable)', () => {
   });
 
   it('refuses to start without a model key', () => {
-    const env = { DATABASE_URL: 'postgres://u:p@h/db', REDIS_URL: 'redis://h', JWT_SECRET: 'x'.repeat(32), WEBHOOK_SECRET: 'whsec' };
+    const { ANTHROPIC_API_KEY: _key, ...env } = TEST_SETTINGS;
     expect(() => loadSettings(env)).toThrow(/ANTHROPIC_API_KEY/);
     expect(() => loadSettings({ ...env, ANTHROPIC_API_KEY: '' })).toThrow(/ANTHROPIC_API_KEY/);
     expect(loadSettings({ ...env, ANTHROPIC_API_KEY: 'sk-ant-test' }).ANTHROPIC_API_KEY.expose()).toBe('sk-ant-test');

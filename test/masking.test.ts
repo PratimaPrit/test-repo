@@ -3,6 +3,7 @@ import { pino } from 'pino';
 import { describe, expect, it } from 'vitest';
 import { Secret } from '../src/masking/secret.js';
 import { loadSettings } from '../src/router/configs/settings.js';
+import { TEST_SETTINGS } from './helpers.js';
 
 describe('secret masking', () => {
   it('gives up its value only through expose()', () => {
@@ -30,7 +31,7 @@ describe('secret masking', () => {
       ANTHROPIC_API_KEY: 'sk-ant-value',
       ADMIN_PASSWORD: 'admin-password-value',
     };
-    const conf = loadSettings({ ...credentials, ADMIN_EMAIL: 'ops@example.com', PORT: 9000 });
+    const conf = loadSettings({ ...TEST_SETTINGS, ...credentials, ADMIN_EMAIL: 'ops@example.com', PORT: 9000 });
 
     const lines: string[] = [];
     pino({}, { write: (line: string) => lines.push(line) }).info({ conf }, 'boot');

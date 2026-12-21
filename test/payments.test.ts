@@ -4,7 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { orderEvents, paymentEvents } from '../src/drizzle_models/schema/index.js';
 import { loadSettings } from '../src/router/configs/settings.js';
 import { sign } from '../src/router/services/authentication/webhook.js';
-import { startTestApp, WEBHOOK_SECRET, type Actors, type ErrorReply, type TestApp } from './helpers.js';
+import { startTestApp, TEST_SETTINGS, WEBHOOK_SECRET, type Actors, type ErrorReply, type TestApp } from './helpers.js';
 
 describe('payment webhook configured to refuse a repeated event', () => {
   let t: TestApp;
@@ -33,7 +33,7 @@ describe('payment webhook configured to refuse a repeated event', () => {
   });
 
   it('accepts only 200 or 409 for the setting', () => {
-    expect(() => loadSettings({ ...process.env, WEBHOOK_DUPLICATE_STATUS: '500' })).toThrow(/WEBHOOK_DUPLICATE_STATUS/);
+    expect(() => loadSettings({ ...TEST_SETTINGS, WEBHOOK_DUPLICATE_STATUS: '500' })).toThrow(/WEBHOOK_DUPLICATE_STATUS/);
   });
 });
 
