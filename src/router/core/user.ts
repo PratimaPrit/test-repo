@@ -1,5 +1,6 @@
 import type { SignUpRequest } from '../../api_models/user.js';
 import { generateId, type UserId } from '../../common_utils/id_type.js';
+import type { Secret } from '../../masking/secret.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
 import type { User } from '../../domain_models/user.js';
 import { insertRiders } from '../../storage_impl/riders.js';
@@ -46,13 +47,13 @@ export async function getUser(state: UserState, id: UserId): Promise<User> {
   return user;
 }
 
-export async function ensureAdmin(state: UserState, email: string, password: string): Promise<void> {
+export async function ensureAdmin(state: UserState, email: string, password: Secret): Promise<void> {
   await upsertAdmin(state.store.conn, {
     id: generateId('admin'),
     role: 'admin',
     name: 'Admin',
     email: email.toLowerCase(),
-    passwordHash: await hashPassword(password),
+    passwordHash: await hashPassword(password.expose()),
     location: null,
     isEval: false,
   });

@@ -35,7 +35,7 @@ type LlmConfig = Pick<Settings, 'ANTHROPIC_API_KEY' | 'ANTHROPIC_MODEL' | 'LLM_T
 
 export function makeLlm(config: LlmConfig, log: FastifyBaseLogger): SupportLlm | null {
   if (config.ANTHROPIC_API_KEY === undefined) return null;
-  const client = new Anthropic({ apiKey: config.ANTHROPIC_API_KEY, timeout: config.LLM_TIMEOUT_MS, maxRetries: 1 });
+  const client = new Anthropic({ apiKey: config.ANTHROPIC_API_KEY.expose(), timeout: config.LLM_TIMEOUT_MS, maxRetries: 1 });
   let failures = 0;
   let openUntil = 0;
 

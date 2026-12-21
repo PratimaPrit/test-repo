@@ -1,6 +1,7 @@
 import { Type, type Static } from 'typebox';
 import { Value } from 'typebox/value';
 import { literalUnion } from '../../api_models/common.js';
+import { Secret } from '../../masking/secret.js';
 
 const SettingsSchema = Type.Object({
   PORT: Type.Integer({ minimum: 0, maximum: 65535, default: 8080 }),
@@ -36,8 +37,19 @@ const SettingsSchema = Type.Object({
   LOG_LEVEL: literalUnion(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'], { default: 'info' }),
 });
 
-export type Settings = Readonly<Static<typeof SettingsSchema>>;
+type Parsed = Static<typeof SettingsSchema>;
+// The settings that are credentials, or carry one (the two URLs hold passwords).
+type SecretKey = 'DATABASE_URL' | 'REDIS_URL' | 'JWT_SECRET' | 'WEBHOOK_SECRET' | 'EVAL_HOOK_TOKEN' | 'ANTHROPIC_API_KEY' | 'ADMIN_PASSWORD';
+
+// Secret settings are held as Secret<string>, so printing or serializing the settings can never reveal them.
+export type Settings = Readonly<{ [K in keyof Parsed]: K extends SecretKey ? Secret<NonNullable<Parsed[K]>> : Parsed[K] }>;
 export type SettingsInput = Record<string, string | number | boolean | undefined>;
+
+function seal(value: string): Secret<string>;
+function seal(value: string | undefined): Secret<string> | undefined;
+function seal(value: string | undefined) {
+  return value === undefined ? undefined : new Secret(value);
+}
 
 export function loadSettings(env: SettingsInput = process.env): Settings {
   const set = Object.keys(SettingsSchema.properties)
@@ -49,5 +61,16 @@ export function loadSettings(env: SettingsInput = process.env): Settings {
     const problems = Value.Errors(SettingsSchema, value).map((e) => `${e.instancePath || '/'} ${e.message}`);
     throw new Error(`Invalid configuration: ${problems.join('; ')}`);
   }
-  return Object.freeze(value);
+  // written out key by key so the compiler rejects a secret setting that was left unwrapped
+  const settings: Settings = {
+    ...value,
+    DATABASE_URL: seal(value.DATABASE_URL),
+    REDIS_URL: seal(value.REDIS_URL),
+    JWT_SECRET: seal(value.JWT_SECRET),
+    WEBHOOK_SECRET: seal(value.WEBHOOK_SECRET),
+    EVAL_HOOK_TOKEN: seal(value.EVAL_HOOK_TOKEN),
+    ANTHROPIC_API_KEY: seal(value.ANTHROPIC_API_KEY),
+    ADMIN_PASSWORD: seal(value.ADMIN_PASSWORD),
+  };
+  return Object.freeze(settings);
 }

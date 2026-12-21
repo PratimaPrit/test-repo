@@ -33,7 +33,7 @@ export interface Store {
 }
 
 export function connectStore(conf: Pick<Settings, 'DATABASE_URL' | 'PG_POOL_MAX'>): Store {
-  const pool = new pg.Pool({ connectionString: conf.DATABASE_URL, max: conf.PG_POOL_MAX });
+  const pool = new pg.Pool({ connectionString: conf.DATABASE_URL.expose(), max: conf.PG_POOL_MAX });
   const conn = drizzle(pool);
   let notify = () => {};
 
@@ -71,7 +71,7 @@ export function connectStore(conf: Pick<Settings, 'DATABASE_URL' | 'PG_POOL_MAX'
 }
 
 export async function migrate(conf: Pick<Settings, 'DATABASE_URL'>): Promise<void> {
-  const client = new pg.Client({ connectionString: conf.DATABASE_URL });
+  const client = new pg.Client({ connectionString: conf.DATABASE_URL.expose() });
   await client.connect();
   const conn = drizzle(client);
   try {

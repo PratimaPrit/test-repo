@@ -60,6 +60,7 @@ flowchart LR
 | `src/common_enums/` | `enums.ts`: every closed value set. `flow.ts`: the name of each API operation. |
 | `src/common_types/` | `orders.ts`, `outbox.ts`: JSON column shapes shared by storage and domain models. |
 | `src/common_utils/` | `geo.ts` (haversine, travel time), `loop.ts` (jittered non-overlapping timer), `id_type.ts` (typed ids and `generateId`). |
+| `src/masking/` | `secret.ts`: `Secret<T>`, the wrapper that keeps credentials out of logs and JSON. |
 | `src/api_models/` | TypeBox request/response contracts only: `common` `errors` `health` `user` `orders` `payments` `riders` `dispatch` `tracking` `support` `admin` `eval`. |
 | `src/domain_models/` | Business types and their conversions to and from storage (`xFromStorage`, `xToStorageNew`): `actor` `user` `rider` `order` `offer` `payment_event` `order_event` `outbox`; `errors/api_error_response.ts` (`ApiErrorResponse`, `ERROR_STATUS`). |
 | `src/drizzle_models/` | `lib.ts`; `schema/<table>.ts`: one `pgTable` with its row and `New` types and partial-index predicates; `query/<table>.ts`: every query on that table. Rows in, rows out. |
@@ -560,7 +561,7 @@ npm run typecheck
 npm test
 ```
 
-12 files, 78 tests. They are integration tests: vitest runs them one file at a
+13 files, 80 tests. All but `masking.test.ts` are integration tests: vitest runs them one file at a
 time against the real Postgres and Redis started by `npm run infra`, with no
 mocks of either. `test/helpers.ts` builds the app with short timers
 (`OFFER_TTL_MS=400`, `RIDER_OFFLINE_AFTER_MS=600`, `DISPATCH_SWEEP_MS=100`),
@@ -581,6 +582,7 @@ uses a real socket.
 | `test/support-llm.test.ts` | LLM path against a stub Messages API: grounded answer returns `source: "llm"`; a wrong status is discarded; the model cannot read another customer's order; three API failures open the breaker. |
 | `test/rate-limit.test.ts` | 429 in the standard envelope over budget; one budget per user; made-up tokens share the address budget; health probes exempt. |
 | `test/eval.test.ts` | Exact response shape and usable tokens; a body missing any of the five fields is 400; every issued id carries its kind as prefix; generated ids are unique and well-formed; `X-Eval-Token` enforced when configured; route absent when the flag is off. |
+| `test/masking.test.ts` | A `Secret` gives its value only through `expose()`; loaded settings never show a credential when printed, serialized or logged. |
 | `test/schema.test.ts` | No column defaults; a forgotten column is a NOT NULL violation; no native enum types; exactly two CHECK constraints; partial-index predicates name only known enum values; capacity CHECK holds below the application; enum values and ranges rejected at the HTTP boundary. |
 
 ## Simulator
@@ -618,7 +620,7 @@ in transit at the cutoff are reported as `INCOMPLETE` and do not fail the run.
 2. Route-level permission comes from the role matrix in `src/router/services/authorization/roles.ts`. Object-level ownership of every id in a path is decided in core against the object: order party check, offer `rider_id` match; `JWTAuthRiderFromRoute` ties `/api/riders/:id` to the caller.
 3. Webhook: the signature is verified on the raw bytes before parsing or any database access; constant-time comparison; 300 s tolerance; event-id dedupe.
 4. All queries go through the Drizzle query builder with bound parameters; `sql.raw` is never used with request data.
-5. Secrets come only from the environment; boot fails on a short `JWT_SECRET`; `Authorization`, `X-Signature` and `X-Eval-Token` headers are redacted from logs; error responses never contain stacks or SQL.
+5. Secrets come only from the environment and are held in memory as `Secret` values (`src/masking/secret.ts`): printing, logging or serializing the settings shows a mask, and code must call `expose()` at the point of use. Boot fails on a short `JWT_SECRET`; `Authorization`, `X-Signature` and `X-Eval-Token` headers are redacted from logs; error responses never contain stacks or SQL.
 6. The eval and mock-payment routes do not exist unless their flags are on.
 7. LLM: tools are read-only and scoped to the caller; model-supplied ids are re-authorized; answers must pass the status guard; question length is capped; a per-user rate limit applies.
 8. Bounded input everywhere: body limits, array and string maxima, coordinate ranges, stream caps.

@@ -35,7 +35,7 @@ export interface OwnedAppState extends AppState {
 export async function buildAppState(conf: Settings): Promise<OwnedAppState> {
   const log: FastifyBaseLogger = pino({ level: conf.LOG_LEVEL, redact: REDACTED });
   const store = connectStore(conf);
-  const redis = await RedisConnectionPool.new({ url: conf.REDIS_URL, keyPrefix: REDIS_KEY_PREFIX }, (err) =>
+  const redis = await RedisConnectionPool.new({ url: conf.REDIS_URL.expose(), keyPrefix: REDIS_KEY_PREFIX }, (err) =>
     log.error({ err }, 'redis_error'),
   );
   const queue = makeQueue(redis.createClient());

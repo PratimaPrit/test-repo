@@ -8,12 +8,15 @@ import { buildAppState, type OwnedAppState } from '../src/router/routes/app.js';
 import { migrate } from '../src/storage_impl/database/store.js';
 import { startWorkerRole, type WorkerRole } from '../src/router/workflows.js';
 import type { OrderResponse } from '../src/api_models/orders.js';
+import { Secret } from '../src/masking/secret.js';
 import { sign } from '../src/router/services/authentication/webhook.js';
 import type { TrackingEvent } from '../src/api_models/tracking.js';
 import type { OrderStatus, Role } from '../src/common_enums/enums.js';
 import { metresToLat, metresToLng, type Point } from '../src/common_utils/geo.js';
 
-export const WEBHOOK_SECRET = 'whsec_test_secret';
+const WEBHOOK_SECRET_VALUE = 'whsec_test_secret';
+// what a test signs webhook bodies with; the app under test is configured with the same value
+export const WEBHOOK_SECRET = new Secret(WEBHOOK_SECRET_VALUE);
 export const JWT_SECRET = 'test-jwt-secret-that-is-long-enough-0123456789';
 export const NEAR: Point = { lat: 12.9716, lng: 77.5946 };
 
@@ -107,7 +110,7 @@ const DEFAULTS: SettingsInput = {
   DATABASE_URL: process.env.DATABASE_URL ?? 'postgres://tomato:tomato@localhost:54329/tomato',
   REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:63799/1',
   JWT_SECRET,
-  WEBHOOK_SECRET,
+  WEBHOOK_SECRET: WEBHOOK_SECRET_VALUE,
   OFFER_TTL_MS: 400,
   RIDER_OFFLINE_AFTER_MS: 600,
   DISPATCH_SWEEP_MS: 100,
