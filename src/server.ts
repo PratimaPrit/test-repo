@@ -12,6 +12,14 @@ await migrate(conf);
 const state = await buildAppState(conf);
 const { log } = state;
 
+// a key or model the provider refuses would otherwise show up only as every support answer quietly using the rules
+try {
+  await state.llm.verify();
+} catch (err) {
+  await state.close();
+  throw err;
+}
+
 if (conf.ADMIN_EMAIL !== undefined && conf.ADMIN_PASSWORD !== undefined) {
   await ensureAdmin(state, conf.ADMIN_EMAIL, conf.ADMIN_PASSWORD);
 }

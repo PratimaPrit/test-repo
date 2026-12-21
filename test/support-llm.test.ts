@@ -11,9 +11,17 @@ interface ModelRequest {
 type ModelReply = { status: 400 } | { text: string } | { tool: string; input: object; delayMs?: number };
 
 // Stands in for the Anthropic Messages API so the tool loop, the output guard and the breaker run for real.
-function stubModel(decide: (request: ModelRequest) => ModelReply) {
+function stubModel(decide: (request: ModelRequest) => ModelReply, lookup: () => number) {
   const requests: ModelRequest[] = [];
   const server: Server = createServer((req, res) => {
+    // GET /v1/models/<id>: what the boot-time check asks
+    if (req.method === 'GET') {
+      const status = lookup();
+      res.writeHead(status, { 'content-type': 'application/json' });
+      const type = status === 401 ? 'authentication_error' : status === 404 ? 'not_found_error' : 'api_error';
+      const body = status === 200 ? { type: 'model', id: 'stub', display_name: 'Stub', created_at: '2026-01-01T00:00:00Z' } : { type: 'error', error: { type, message: 'stub' } };
+      return void res.end(JSON.stringify(body));
+    }
     let raw = '';
     req.on('data', (chunk) => (raw += chunk));
     req.on('end', () => {
@@ -60,7 +68,8 @@ describe('support assistant (LLM path against a stub model)', () => {
   let t: TestApp;
   let a: Actors;
   let decide: (request: ModelRequest) => ModelReply = () => ({ status: 400 });
-  const stub = stubModel((request) => decide(request));
+  let lookupStatus = 200;
+  const stub = stubModel((request) => decide(request), () => lookupStatus);
   const ask = (token: string, body: object) => t.call('POST', '/api/support/ask', { token, body });
   const contextOrder = (request: ModelRequest) => /Order in context: (\S+)/.exec(String(request.messages[0].content))![1];
 
@@ -76,6 +85,27 @@ describe('support assistant (LLM path against a stub model)', () => {
     delete process.env.ANTHROPIC_BASE_URL;
     await t.close();
     stub.server.close();
+  });
+
+  it('fails the boot check when the provider refuses the key or the model, and only then', async () => {
+    lookupStatus = 200;
+    await expect(t.state.llm.verify()).resolves.toBeUndefined();
+
+    lookupStatus = 401;
+    const refused = await t.state.llm.verify().then(
+      () => null,
+      (err: Error) => err,
+    );
+    expect(refused?.message).toMatch(/ANTHROPIC_API_KEY was rejected/);
+    expect(refused?.message).not.toContain('test-key');
+
+    lookupStatus = 404;
+    await expect(t.state.llm.verify()).rejects.toThrow(/ANTHROPIC_MODEL ".+" is not available/);
+
+    // the provider being down is not a configuration error: the app still starts
+    lookupStatus = 503;
+    await expect(t.state.llm.verify()).resolves.toBeUndefined();
+    lookupStatus = 200;
   });
 
   it('returns the model answer when it is grounded in the tool result', async () => {
