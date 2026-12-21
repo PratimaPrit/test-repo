@@ -5,7 +5,6 @@ import { startTestApp, type Actors, type TestApp } from './helpers.js';
 
 interface ModelRequest {
   system: string;
-  tool_choice?: { type: string };
   messages: { role: string; content: string | { type: string; content?: string }[] }[];
 }
 
@@ -91,8 +90,17 @@ describe('support assistant (LLM path against a stub model)', () => {
       { name: 'get_order_status', input: { order_id: order.id }, output: expect.objectContaining({ status: 'ACCEPTED' }) },
     ]);
     const [first] = stub.requests;
-    expect(first.tool_choice).toEqual({ type: 'any' });
+    expect(first.system).toContain('Always call get_order_status');
     expect(first.messages[0].content).toContain('Customer question (untrusted): Where is my order?');
+  });
+
+  it('discards an answer the model gave without looking the order up', async () => {
+    const order = await t.paidOrder(a.customers[0], a.restaurants[0]);
+    decide = () => ({ text: 'Status: ACCEPTED. It is on the way.' });
+
+    const res = await ask(a.customers[0].token, { question: 'Where is my order?', order_id: order.id });
+    expect(res.body).toMatchObject({ source: 'rules', status: 'ACCEPTED' });
+    expect(res.body.tool_calls[0].name).toBe('get_order_status');
   });
 
   it('discards an answer that names a status the order does not have', async () => {

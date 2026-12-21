@@ -551,7 +551,7 @@ npm run typecheck
 npm test
 ```
 
-12 files, 64 tests. They are integration tests: vitest runs them one file at a
+12 files, 65 tests. They are integration tests: vitest runs them one file at a
 time against the real Postgres and Redis started by `npm run infra`, with no
 mocks of either. `test/helpers.ts` builds the app with short timers
 (`OFFER_TTL_MS=400`, `RIDER_OFFLINE_AFTER_MS=600`, `DISPATCH_SWEEP_MS=100`),

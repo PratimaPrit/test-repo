@@ -10,6 +10,7 @@ const BREAKER_OPEN_MS = 60_000;
 
 const SYSTEM_PROMPT = [
   'You are the customer support assistant for Tomato Live, a food delivery service.',
+  'Always call get_order_status for the order in context before answering.',
   'Answer only from tool results. Never guess a status, a time or a reason.',
   'State the order status exactly once, in the form "Status: <STATUS>" using the status value returned by get_order_status.',
   'Do not write any other status code in capital letters anywhere in the answer.',
@@ -47,8 +48,8 @@ export function makeLlm(config: LlmConfig, log: FastifyBaseLogger): SupportLlm |
         max_tokens: MAX_TOKENS,
         system: SYSTEM_PROMPT,
         tools: TOOL_DEFINITIONS,
-        // the first turn must look the order up; later turns may answer
-        ...(round === 0 && { tool_choice: { type: 'any' as const } }),
+        // tool use is not forced here (not every model accepts a forced tool_choice): the caller rejects
+        // any answer that was produced without looking the order up
         messages,
       });
       const requested = reply.content.filter((block): block is Anthropic.ToolUseBlock => block.type === 'tool_use');
