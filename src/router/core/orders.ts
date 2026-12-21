@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { OrderCreateRequest } from '../../api_models/orders.js';
 import { isInTerminalState, type EnteredOrderStatus, type OrderStatus } from '../../common_enums/enums.js';
 import { travelSeconds, type Point } from '../../common_utils/geo.js';
+import type { RiderPosition } from '../../storage_impl/redis/rider_locations.js';
 import type { Actor, UserActor } from '../../domain_models/actor.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
 import type { Order, OrderItem } from '../../domain_models/order.js';
@@ -119,7 +120,7 @@ async function storedLocation(state: Pick<AppState, 'store'>, userId: UserId): P
 }
 
 export interface TrackingContext {
-  riderPos: Point | null;
+  riderPos: RiderPosition | null;
   siblings: Order[];
 }
 

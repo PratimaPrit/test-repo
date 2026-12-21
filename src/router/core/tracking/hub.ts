@@ -1,10 +1,10 @@
 import type { TrackingEvent } from '../../../api_models/tracking.js';
 import { isInTerminalState, type TrackEventType } from '../../../common_enums/enums.js';
-import type { Point } from '../../../common_utils/geo.js';
 import { startLoop, type Loop } from '../../../common_utils/loop.js';
 import type { Order } from '../../../domain_models/order.js';
 import { findOrder } from '../../../storage_impl/orders.js';
 import { subscribeTracking } from '../../../storage_impl/redis/pub_sub.js';
+import type { RiderPosition } from '../../../storage_impl/redis/rider_locations.js';
 import type { AppState } from '../../routes/app.js';
 import { etaAt } from '../../types/transformers.js';
 import { trackingContext } from '../orders.js';
@@ -25,7 +25,8 @@ export interface TrackingHub {
 interface Loaded {
   order: Order;
   siblings: Order[];
-  riderPos: Point | null;
+  // the last known position with the time of that ping; it stops counting once the rider has been silent too long
+  riderPos: RiderPosition | null;
 }
 
 // A rise this large between two frames is not GPS noise: either the rider really turned away, or the order moved on
@@ -43,18 +44,21 @@ interface Entry {
 
 type HubState = Pick<AppState, 'conf' | 'store' | 'redis' | 'locations' | 'log'>;
 
-function toEvent(type: TrackEventType, { order, siblings, riderPos }: Loaded): TrackingEvent {
-  const etaSeconds = estimate(order, riderPos, siblings, Date.now());
+function toEvent(type: TrackEventType, { order, siblings, riderPos }: Loaded, offlineAfterMs: number): TrackingEvent {
+  const now = Date.now();
+  // the rule a fresh read applies: a rider silent for this long is offline and has no known position
+  const at = riderPos !== null && now - riderPos.ts <= offlineAfterMs ? riderPos : null;
+  const etaSeconds = estimate(order, at, siblings, now);
   return {
     type,
     order_id: order.id,
     status: order.status,
     rider_id: order.riderId,
-    rider_location: riderPos && { lat: riderPos.lat, lng: riderPos.lng },
+    rider_location: at && { lat: at.lat, lng: at.lng },
     eta_seconds: etaSeconds,
     eta_minutes: etaSeconds === null ? null : Math.ceil(etaSeconds / 60),
     eta_at: etaAt(etaSeconds),
-    ts: new Date().toISOString(),
+    ts: new Date(now).toISOString(),
   };
 }
 
@@ -64,6 +68,7 @@ export function makeHub(state: HubState): TrackingHub {
   let streams = 0;
   let unsubscribe: (() => Promise<void>) | undefined;
   let refresh: Loop | undefined;
+  const offlineAfterMs = state.conf.RIDER_OFFLINE_AFTER_MS;
 
   function reindex(orderId: OrderId, before: RiderId | null | undefined, after: RiderId | null) {
     if (before === after) return;
@@ -100,15 +105,15 @@ export function makeHub(state: HubState): TrackingHub {
           if (!entry) return;
           void enqueue(entry, async () => {
             const loaded = await reload(orderId, entry);
-            if (loaded) emit(entry, toEvent(signal.type, loaded), isInTerminalState(loaded.order.status));
+            if (loaded) emit(entry, toEvent(signal.type, loaded, offlineAfterMs), isInTerminalState(loaded.order.status));
           });
         },
         onRiderLocation(riderId, at) {
           for (const orderId of ordersByRider.get(riderId) ?? []) {
             const entry = entries.get(orderId);
             if (!entry?.loaded) continue;
-            entry.loaded.riderPos = { lat: at.lat, lng: at.lng };
-            const event = toEvent('location', entry.loaded);
+            entry.loaded.riderPos = at;
+            const event = toEvent('location', entry.loaded, offlineAfterMs);
             const jumped = event.eta_seconds !== null && entry.lastEta != null && event.eta_seconds > entry.lastEta + ETA_JUMP_S;
             if (!jumped) {
               emit(entry, event, false);
@@ -118,7 +123,7 @@ export function makeHub(state: HubState): TrackingHub {
             // out of date. Before telling anyone their delivery got later, the order is read again.
             void enqueue(entry, async () => {
               const loaded = await reload(orderId, entry);
-              if (loaded) emit(entry, toEvent('location', loaded), isInTerminalState(loaded.order.status));
+              if (loaded) emit(entry, toEvent('location', loaded, offlineAfterMs), isInTerminalState(loaded.order.status));
             });
           }
         },
@@ -126,7 +131,7 @@ export function makeHub(state: HubState): TrackingHub {
       // While an order waits (kitchen, silent rider) nothing else is sent, yet its ETA still moves with the clock.
       // The refresh is computed from the state already held, so it costs no query; it is also the stream's keep-alive.
       refresh = startLoop('tracking-refresh', state.conf.TRACK_REFRESH_MS, state.log, async () => {
-        for (const entry of entries.values()) if (entry.loaded) emit(entry, toEvent('eta', entry.loaded), false);
+        for (const entry of entries.values()) if (entry.loaded) emit(entry, toEvent('eta', entry.loaded, offlineAfterMs), false);
       });
     },
 
@@ -157,7 +162,7 @@ export function makeHub(state: HubState): TrackingHub {
       if (!entry) return Promise.resolve(undefined);
       return enqueue(entry, async () => {
         const loaded = await reload(orderId, entry);
-        return loaded && toEvent('snapshot', loaded);
+        return loaded && toEvent('snapshot', loaded, offlineAfterMs);
       });
     },
 

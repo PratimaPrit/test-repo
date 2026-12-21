@@ -112,6 +112,40 @@ describe('live tracking over SSE', () => {
   });
 });
 
+describe('a tracking stream after the assigned rider goes silent', () => {
+  let t: TestApp;
+  let a: Actors;
+  let base: string;
+
+  beforeAll(async () => {
+    // riders count as offline after 600 ms without a ping
+    t = await startTestApp({ OFFER_TTL_MS: 5000, TRACK_REFRESH_MS: 100 });
+    a = await t.actors({ riders: 1, restaurants: 1, customers: 1 });
+    base = await t.listen();
+  });
+  afterAll(() => t.close());
+
+  it('stops showing the last position and agrees with a fresh read of the order', async () => {
+    const [customer, restaurant, rider] = [a.customers[0], a.restaurants[0], a.riders[0]];
+    await t.ping(rider, restaurant.near);
+    const order = await t.paidReadyOrder(customer, restaurant);
+    await t.takeOffer(rider, order.id);
+    const stream = await openStream(`${base}/api/orders/${order.id}/track`, customer.token);
+    await waitFor(async () => stream.frames.length >= 1);
+    await t.ping(rider, offset(order.pickup, 1500));
+    await waitFor(async () => stream.frames.some((frame) => frame.event === 'location' && frame.data.rider_location !== null));
+
+    // no more pings: once the rider is offline the refresh frames must say what a new request would say
+    const silent = await waitFor(async () => stream.frames.findLast((frame) => frame.event === 'eta' && frame.data.rider_location === null));
+    const fresh = await t.call('GET', `/api/orders/${order.id}`, { token: customer.token });
+    const profile = await t.call('GET', `/api/riders/${rider.id}`, { token: rider.token });
+    expect(profile.body).toMatchObject({ online: false, location: null });
+    expect(silent.data).toMatchObject({ status: 'READY', rider_id: rider.id, rider_location: null });
+    expect(Math.abs((silent.data.eta_seconds as number) - fresh.body.eta_seconds)).toBeLessThanOrEqual(1);
+    stream.close();
+  });
+});
+
 describe('a tracking stream while nothing else is happening', () => {
   let t: TestApp;
   let a: Actors;
