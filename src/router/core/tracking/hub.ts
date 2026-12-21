@@ -28,9 +28,15 @@ interface Loaded {
   riderPos: Point | null;
 }
 
+// A rise this large between two frames is not GPS noise: either the rider really turned away, or the order moved on
+// (picked up, delivered) and the notification has not reached this process yet.
+const ETA_JUMP_S = 60;
+
 interface Entry {
   listeners: Set<Listener>;
   loaded?: Loaded;
+  // the ETA in the last frame sent for this order
+  lastEta?: number | null;
   // serializes reloads and emits for one order so events leave in the order they were applied
   tail: Promise<unknown>;
 }
@@ -82,6 +88,7 @@ export function makeHub(state: HubState): TrackingHub {
   }
 
   function emit(entry: Entry, event: TrackingEvent, final: boolean) {
+    entry.lastEta = event.eta_seconds;
     for (const listener of entry.listeners) listener(event, final);
   }
 
@@ -101,7 +108,18 @@ export function makeHub(state: HubState): TrackingHub {
             const entry = entries.get(orderId);
             if (!entry?.loaded) continue;
             entry.loaded.riderPos = { lat: at.lat, lng: at.lng };
-            emit(entry, toEvent('location', entry.loaded), false);
+            const event = toEvent('location', entry.loaded);
+            const jumped = event.eta_seconds !== null && entry.lastEta != null && event.eta_seconds > entry.lastEta + ETA_JUMP_S;
+            if (!jumped) {
+              emit(entry, event, false);
+              continue;
+            }
+            // A ping travels faster than a status change, so it can be measured against a status that is already
+            // out of date. Before telling anyone their delivery got later, the order is read again.
+            void enqueue(entry, async () => {
+              const loaded = await reload(orderId, entry);
+              if (loaded) emit(entry, toEvent('location', loaded), isInTerminalState(loaded.order.status));
+            });
           }
         },
       });

@@ -560,7 +560,7 @@ npm run typecheck
 npm test
 ```
 
-12 files, 76 tests. They are integration tests: vitest runs them one file at a
+12 files, 77 tests. They are integration tests: vitest runs them one file at a
 time against the real Postgres and Redis started by `npm run infra`, with no
 mocks of either. `test/helpers.ts` builds the app with short timers
 (`OFFER_TTL_MS=400`, `RIDER_OFFLINE_AFTER_MS=600`, `DISPATCH_SWEEP_MS=100`),
@@ -576,7 +576,7 @@ uses a real socket.
 | `test/payments.test.ts` | Valid signature accepts and pays the order; flipped digit, altered body, old timestamp and missing header are 401; a repeated event id is processed once; unknown order is 404 and does not consume the id; a payment for a cancelled order leaves `refund_due`; malformed signed event is 400. |
 | `test/location.test.ts` | `nearby` returns riders nearest first; a ping marks the rider online; a latitude the index cannot hold is 400, not 503, for pings and for eval `near` (no actors created); alternative spellings of a position are accepted; the offline sweep removes only silent riders; a silent rider goes offline and gets no offer. |
 | `test/dispatch-race.test.ts` | 25 racing dispatches give one pending offer; 10 parallel accepts assign once; accept after expiry is 409 and releases the slot; nearest idle rider first; batching; expiry re-offers to another rider; an online rider behind 31 just-offline ones is still found; 10 riders and 30 orders never double-assign or exceed capacity. |
-| `test/tracking.test.ts` | Stream order `snapshot`, `status`, `assignment`, falling `location` ETAs, end on `DELIVERED`; no frame is a named event; non-party is 404; per-user stream cap; a fresh ETA frame keeps arriving during preparation; a rider's stream ends when their offer is gone, with nothing about the next rider sent. |
+| `test/tracking.test.ts` | Stream order `snapshot`, `status`, `assignment`, falling `location` ETAs, end on `DELIVERED`; no frame is a named event; a ping right after a pickup is measured against the new status; non-party is 404; per-user stream cap; a fresh ETA frame keeps arriving during preparation; a rider's stream ends when their offer is gone, with nothing about the next rider sent. |
 | `test/support.test.ts` | Rules path: real status in the answer; slow kitchen classified as `RESTAURANT_PREP_SLOW`; another customer's order is 404; no-orders case; question length cap; `validateAnswer` guard. |
 | `test/support-llm.test.ts` | LLM path against a stub Messages API: grounded answer returns `source: "llm"`; a wrong status is discarded; the model cannot read another customer's order; three API failures open the breaker. |
 | `test/rate-limit.test.ts` | 429 in the standard envelope over budget; one budget per user; made-up tokens share the address budget; health probes exempt. |

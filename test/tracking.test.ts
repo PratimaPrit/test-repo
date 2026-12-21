@@ -1,5 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { offset, openStream, startTestApp, waitFor, type Actors, type SseStream, type TestApp } from './helpers.js';
+import { eq } from 'drizzle-orm';
+import { orders } from '../src/drizzle_models/schema/index.js';
+import { NEAR, offset, openStream, startTestApp, waitFor, type Actors, type SseStream, type TestApp } from './helpers.js';
 
 describe('live tracking over SSE', () => {
   let t: TestApp;
@@ -63,6 +65,31 @@ describe('live tracking over SSE', () => {
     expect(stream.frames.at(-1)).toMatchObject({ event: 'status', data: { status: 'DELIVERED', eta_seconds: 0, eta_minutes: 0 } });
     // no frame is a named event, so a plain EventSource `onmessage` handler receives all of them
     expect(stream.frames.filter((frame) => frame.named)).toEqual([]);
+  });
+
+  it('measures a ping against the current status even when the status notification has not arrived yet', async () => {
+    const [customer, restaurant, rider] = [a.customers[0], a.restaurants[0], a.riders[0]];
+    const order = await t.paidReadyOrder(customer, restaurant, { dropoff: offset(NEAR, 3000) });
+    const stream = await openStream(`${base}/api/orders/${order.id}/track`, customer.token);
+    await t.ping(rider, order.pickup);
+    await t.takeOffer(rider, order.id);
+    await until(stream, 'assignment');
+    await t.ping(rider, order.pickup);
+    await until(stream, 'location', frameCount(stream, 'location') + 1);
+    const atPickup = stream.frames.at(-1)!.data.eta_seconds as number;
+
+    // the pickup is committed, but written past the outbox so this process is never notified of it
+    await t.state.store.conn.update(orders).set({ status: 'PICKED_UP', pickedUpAt: new Date() }).where(eq(orders.id, order.id));
+    const seen = frameCount(stream, 'location');
+    await t.ping(rider, { lat: (order.pickup.lat + order.dropoff.lat) / 2, lng: (order.pickup.lng + order.dropoff.lng) / 2 });
+    await until(stream, 'location', seen + 1);
+
+    // without the re-read this frame would say READY and an ETA of "back to the restaurant, then deliver"
+    const halfway = stream.frames.at(-1)!.data;
+    expect(halfway.status).toBe('PICKED_UP');
+    expect(halfway.eta_seconds as number).toBeLessThan(atPickup);
+    await t.setStatus(rider, order.id, 'DELIVERED');
+    await stream.ended;
   });
 
   it('refuses a caller who is not a party to the order', async () => {
