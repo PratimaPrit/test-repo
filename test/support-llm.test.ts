@@ -69,7 +69,7 @@ describe('support assistant (LLM path against a stub model)', () => {
     stub.server.listen(0, '127.0.0.1', listening.resolve);
     await listening.promise;
     process.env.ANTHROPIC_BASE_URL = `http://127.0.0.1:${(stub.server.address() as AddressInfo).port}`;
-    t = await startTestApp({ ANTHROPIC_API_KEY: 'test-key', LLM_TIMEOUT_MS: 2000 }, { workers: false });
+    t = await startTestApp({ LLM_TIMEOUT_MS: 2000 }, { workers: false });
     a = await t.actors({ restaurants: 1, customers: 2 });
   });
   afterAll(async () => {

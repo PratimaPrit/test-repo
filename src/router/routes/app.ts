@@ -24,7 +24,7 @@ export interface AppState {
   readonly locations: RiderLocationStore;
   readonly relay: OutboxRelay;
   readonly hub: TrackingHub;
-  readonly llm: SupportLlm | null;
+  readonly llm: SupportLlm;
 }
 
 export interface OwnedAppState extends AppState {

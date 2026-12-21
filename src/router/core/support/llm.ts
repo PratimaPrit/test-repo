@@ -50,8 +50,7 @@ export interface SupportLlm {
 
 type LlmConfig = Pick<Settings, 'ANTHROPIC_API_KEY' | 'ANTHROPIC_MODEL' | 'LLM_TIMEOUT_MS'>;
 
-export function makeLlm(config: LlmConfig, log: FastifyBaseLogger): SupportLlm | null {
-  if (config.ANTHROPIC_API_KEY === undefined) return null;
+export function makeLlm(config: LlmConfig, log: FastifyBaseLogger): SupportLlm {
   // no SDK retries: a retry would spend the caller's time budget on a slower answer than the rules path gives at once
   const client = new Anthropic({ apiKey: config.ANTHROPIC_API_KEY.expose(), maxRetries: 0 });
   let failures = 0;

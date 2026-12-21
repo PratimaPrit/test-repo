@@ -63,7 +63,7 @@ export async function ask(state: SupportDeps, caller: SupportCaller, question: s
   if ('error' in report || 'error' in delay) throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
   const answered = { order_id: order.id, status: report.status, eta_seconds: report.eta_seconds, intent, delay };
 
-  if (state.llm && intent !== 'out_of_scope') {
+  if (intent !== 'out_of_scope') {
     const tools = makeTools(state, caller);
     const text = await state.llm.answer({ question, orderId: order.id, tools });
     if (text !== null && validateAnswer(text, report.status) && lookedUp(tools, order.id) && !revealsInstructions(text)) {

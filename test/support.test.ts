@@ -1,12 +1,13 @@
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { orders } from '../src/drizzle_models/schema/index.js';
+import { loadSettings } from '../src/router/configs/settings.js';
 import { validateAnswer } from '../src/router/core/support/rules.js';
 import { startTestApp, type Actors, type ErrorReply, type TestApp } from './helpers.js';
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
 
-describe('support assistant (rules path, no API key)', () => {
+describe('support assistant (rules path, model unreachable)', () => {
   let t: TestApp;
   let a: Actors;
   const ask = (token: string, body: object) => t.call('POST', '/api/support/ask', { token, body });
@@ -57,6 +58,13 @@ describe('support assistant (rules path, no API key)', () => {
       expect(res.body.answer).toMatch(/^I can only help with where your order is and why it is late\. Status: ACCEPTED\./);
       expect(res.body.answer).not.toMatch(/Paris|poem|prompt/i);
     }
+  });
+
+  it('refuses to start without a model key', () => {
+    const env = { DATABASE_URL: 'postgres://u:p@h/db', REDIS_URL: 'redis://h', JWT_SECRET: 'x'.repeat(32), WEBHOOK_SECRET: 'whsec' };
+    expect(() => loadSettings(env)).toThrow(/ANTHROPIC_API_KEY/);
+    expect(() => loadSettings({ ...env, ANTHROPIC_API_KEY: '' })).toThrow(/ANTHROPIC_API_KEY/);
+    expect(loadSettings({ ...env, ANTHROPIC_API_KEY: 'sk-ant-test' }).ANTHROPIC_API_KEY.expose()).toBe('sk-ant-test');
   });
 
   it('handles a customer with no orders', async () => {

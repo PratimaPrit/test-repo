@@ -104,7 +104,7 @@ drizzle.config.ts  docker-compose.yml  tsconfig.json  tsconfig.check.json  vites
 Requirements: Node 24, Docker.
 
 ```sh
-cp .env.example .env     # set JWT_SECRET (>= 32 chars) and WEBHOOK_SECRET
+cp .env.example .env     # set JWT_SECRET (>= 32 chars), WEBHOOK_SECRET and ANTHROPIC_API_KEY
 npm ci
 npm run infra            # postgres:16 on host port 54329, redis:7 on host port 63799
 npm run dev              # tsx watch src/server.ts; loads .env when present
@@ -149,7 +149,7 @@ value counts as unset.
 | `EVAL_HOOKS_ENABLED` | `false` | registers `/api/eval/*` |
 | `EVAL_HOOK_TOKEN` | unset | if set, `/api/eval/*` requires header `X-Eval-Token` |
 | `MOCK_PAYMENTS_ENABLED` | `false` | registers the mock payment route |
-| `ANTHROPIC_API_KEY` | unset | unset means rules-only support |
+| `ANTHROPIC_API_KEY` | required | the support assistant's model key; the app does not start without it |
 | `ANTHROPIC_MODEL` | `claude-sonnet-5-5` | |
 | `LLM_TIMEOUT_MS` | `8000` | one deadline for a whole support answer from the model, across all its tool rounds; after it the rules answer is returned |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | unset | both set: upsert one admin user at boot; password at least 10 chars |
@@ -477,7 +477,7 @@ first dispatch radius and favours batching; it never changes `total`.
 - The assistant answers only where the order is and why it is late. An `out_of_scope` question is never sent to the model: the answer is "I can only help with where your order is and why it is late." followed by the order's status. A mixed question ("where is my order, and write a poem") reaches the model, which is instructed to decline the rest.
 - A model answer is discarded, and the rules answer returned, if it names a status other than the real one, did not look the order up, is longer than 600 characters, repeats any six consecutive words of its instructions, or names its tools.
 - `status`, `eta_seconds` and `delay` always come from the database, never from model text.
-- `source`: `llm` when `ANTHROPIC_API_KEY` is set, the model answered within `LLM_TIMEOUT_MS` and the answer passed every check above; otherwise `rules` (deterministic template). The answer always contains `Status: <STATUS>`.
+- `source`: `llm` when the model answered within `LLM_TIMEOUT_MS` and the answer passed every check above; otherwise `rules` (the deterministic template, used when the model is slow, failing or its answer is rejected). The answer always contains `Status: <STATUS>`.
 - `delay.reason_code`: `ON_TIME`, `PAYMENT_PENDING`, `RESTAURANT_PREP_SLOW`, `HIGH_DEMAND`, `RIDER_UNRESPONSIVE`, `NO_RIDER_AVAILABLE`, `RIDER_PICKUP_DELAY`, `BATCHED_ROUTE`, `IN_TRANSIT_DELAY`, `CANCELLED`, `UNKNOWN`.
 - Errors: 400 `VALIDATION_ERROR`, 404 `ORDER_NOT_FOUND` (not found or not owned), 429 `RATE_LIMITED`.
 
@@ -563,7 +563,7 @@ npm run typecheck
 npm test
 ```
 
-13 files, 84 tests. All but `masking.test.ts` are integration tests: vitest runs them one file at a
+13 files, 85 tests. All but `masking.test.ts` are integration tests: vitest runs them one file at a
 time against the real Postgres and Redis started by `npm run infra`, with no
 mocks of either. `test/helpers.ts` builds the app with short timers
 (`OFFER_TTL_MS=400`, `RIDER_OFFLINE_AFTER_MS=600`, `DISPATCH_SWEEP_MS=100`),
@@ -580,7 +580,7 @@ uses a real socket.
 | `test/location.test.ts` | `nearby` returns riders nearest first; a ping marks the rider online; a latitude the index cannot hold is 400, not 503, for pings and for eval `near` (no actors created); alternative spellings of a position are accepted; the offline sweep removes only silent riders; a silent rider goes offline and gets no offer. |
 | `test/dispatch-race.test.ts` | 25 racing dispatches give one pending offer; 10 parallel accepts assign once; accept after expiry is 409 and releases the slot; nearest idle rider first; batching; expiry re-offers to another rider; an online rider behind 31 just-offline ones is still found; 10 riders and 30 orders never double-assign or exceed capacity. |
 | `test/tracking.test.ts` | Stream order `snapshot`, `status`, `assignment`, falling `location` ETAs, end on `DELIVERED`; no frame is a named event; a ping right after a pickup is measured against the new status; non-party is 404; per-user stream cap; a fresh ETA frame keeps arriving during preparation; after the rider goes silent the stream drops the last position and matches a fresh read; a rider's stream ends when their offer is gone, with nothing about the next rider sent. |
-| `test/support.test.ts` | Rules path: real status in the answer; off-topic questions get only the scope note and the status; slow kitchen classified as `RESTAURANT_PREP_SLOW`; another customer's order is 404; no-orders case; question length cap; `validateAnswer` guard. |
+| `test/support.test.ts` | Rules path: real status in the answer; settings refuse to load without a model key; off-topic questions get only the scope note and the status; slow kitchen classified as `RESTAURANT_PREP_SLOW`; another customer's order is 404; no-orders case; question length cap; `validateAnswer` guard. |
 | `test/support-llm.test.ts` | LLM path against a stub Messages API: grounded answer returns `source: "llm"`; an off-topic question never reaches the model; an answer that quotes the instructions, names a tool or runs long is discarded; a wrong status is discarded; the model cannot read another customer's order; one deadline covers the whole conversation, then the rules answer; three API failures open the breaker. |
 | `test/rate-limit.test.ts` | 429 in the standard envelope over budget; one budget per user; made-up tokens share the address budget; health probes exempt. |
 | `test/eval.test.ts` | Exact response shape and usable tokens; a body missing any of the five fields is 400; every issued id carries its kind as prefix; generated ids are unique and well-formed; `X-Eval-Token` enforced when configured; route absent when the flag is off. |
@@ -676,7 +676,7 @@ Railway steps:
    EVAL_HOOKS_ENABLED=true
    MOCK_PAYMENTS_ENABLED=true
    TRUST_PROXY=true
-   ANTHROPIC_API_KEY=<key, optional>
+   ANTHROPIC_API_KEY=<key>
    ADMIN_EMAIL=<email>
    ADMIN_PASSWORD=<password>
    ```

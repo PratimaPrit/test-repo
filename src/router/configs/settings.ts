@@ -15,7 +15,7 @@ const SettingsSchema = Type.Object({
   EVAL_HOOKS_ENABLED: Type.Boolean({ default: false }),
   EVAL_HOOK_TOKEN: Type.Optional(Type.String()),
   MOCK_PAYMENTS_ENABLED: Type.Boolean({ default: false }),
-  ANTHROPIC_API_KEY: Type.Optional(Type.String()),
+  ANTHROPIC_API_KEY: Type.String({ minLength: 1 }),
   ANTHROPIC_MODEL: Type.String({ default: 'claude-sonnet-5-5' }),
   LLM_TIMEOUT_MS: Type.Integer({ minimum: 100, default: 8000 }),
   ADMIN_EMAIL: Type.Optional(Type.String()),

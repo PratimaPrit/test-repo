@@ -106,7 +106,12 @@ export interface TestApp {
   close(): Promise<void>;
 }
 
+// Tests never talk to the real model, so they need no real key: unless a file points the SDK at a stub of its own,
+// the model is unreachable here (nothing listens on port 1) and support answers come from the rules path at once.
+process.env.ANTHROPIC_BASE_URL ??= 'http://127.0.0.1:1';
+
 const DEFAULTS: SettingsInput = {
+  ANTHROPIC_API_KEY: 'test-key',
   DATABASE_URL: process.env.DATABASE_URL ?? 'postgres://tomato:tomato@localhost:54329/tomato',
   REDIS_URL: process.env.REDIS_URL ?? 'redis://localhost:63799/1',
   JWT_SECRET,
