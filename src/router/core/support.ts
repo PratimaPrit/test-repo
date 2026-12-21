@@ -4,9 +4,8 @@ import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.
 import type { Order } from '../../domain_models/order.js';
 import { findOrder, findRecentOrdersOfCustomer } from '../../storage_impl/orders.js';
 import type { AppState } from '../routes/app.js';
-import { revealsInstructions } from './support/llm.js';
-import { rulesAnswer, validateAnswer } from './support/rules.js';
-import { makeTools, type SupportCaller, type SupportTools } from './support/tools.js';
+import { composeAnswer } from './support/rules.js';
+import { makeTools, type SupportCaller, type SupportTools, type ToolName } from './support/tools.js';
 import type { OrderId } from '../../common_utils/id_type.js';
 
 type SupportDeps = Pick<AppState, 'store' | 'locations' | 'llm'>;
@@ -38,8 +37,8 @@ async function resolveOrder(state: SupportDeps, caller: SupportCaller, orderId: 
   return (await findRecentOrdersOfCustomer(conn, caller.id, 1)).at(0);
 }
 
-const lookedUp = (tools: SupportTools, orderId: OrderId) =>
-  tools.calls.some((call) => call.name === 'get_order_status' && (call.input as { order_id?: OrderId }).order_id === orderId);
+const ran = (tools: SupportTools, name: ToolName, orderId: OrderId) =>
+  tools.calls.some((call) => call.name === name && call.input.order_id === orderId);
 
 export async function ask(state: SupportDeps, caller: SupportCaller, question: string, orderId?: OrderId): Promise<SupportAskResponse> {
   const intent = intentOf(question);
@@ -64,11 +63,16 @@ export async function ask(state: SupportDeps, caller: SupportCaller, question: s
   const answered = { order_id: order.id, status: report.status, eta_seconds: report.eta_seconds, intent, delay };
 
   if (intent !== 'out_of_scope') {
+    // The model's part is to choose the lookups. Its own words are never used: the answer is composed below from the
+    // same facts as the structured fields, whichever path decided what to include.
     const tools = makeTools(state, caller);
-    const text = await state.llm.answer({ question, orderId: order.id, tools });
-    if (text !== null && validateAnswer(text, report.status) && lookedUp(tools, order.id) && !revealsInstructions(text)) {
-      return { ...answered, answer: text, source: 'llm', tool_calls: [...tools.calls] };
+    const consulted = await state.llm.consult({ question, orderId: order.id, tools });
+    const explained = ran(tools, 'get_delay_analysis', order.id);
+    // a lateness question is only answered through the delay lookup, never from a status alone
+    if (consulted && ran(tools, 'get_order_status', order.id) && (explained || intent !== 'why_late')) {
+      const asked: SupportIntent = explained ? 'why_late' : 'where_is_my_order';
+      return { ...answered, intent: asked, answer: composeAnswer(report, delay, asked), source: 'llm', tool_calls: [...tools.calls] };
     }
   }
-  return { ...answered, answer: rulesAnswer(report, delay, intent), source: 'rules', tool_calls: [...facts.calls] };
+  return { ...answered, answer: composeAnswer(report, delay, intent), source: 'rules', tool_calls: [...facts.calls] };
 }

@@ -66,8 +66,9 @@ export interface OrderListing {
 }
 
 export interface ToolCall {
-  name: string;
-  input: unknown;
+  name: ToolName;
+  // what the tool was run with, after validation: the model's raw input is never recorded
+  input: { order_id?: OrderId };
   output: unknown;
 }
 
@@ -95,7 +96,7 @@ export function makeTools(state: Pick<AppState, 'store' | 'locations'>, caller: 
     return order && (caller.role === 'admin' || order.customerId === caller.id) ? order : undefined;
   }
 
-  async function recorded<T>(name: ToolName, input: object, run: () => Promise<T>): Promise<T> {
+  async function recorded<T>(name: ToolName, input: ToolCall['input'], run: () => Promise<T>): Promise<T> {
     const output = await run();
     calls.push({ name, input, output });
     return output;

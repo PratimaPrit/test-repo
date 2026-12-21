@@ -115,7 +115,7 @@ flowchart LR
 | Dispatch core (`src/router/core/dispatch.ts`) | One offer at a time to the best-ranked rider; batching and surge. |
 | Sweepers (**reconciliation loop**) | Recovery for a lost job, a lost delayed expiry and "no rider yet"; offline riders' offers are released. |
 | Redis pub/sub + SSE hub (**notify-then-reload**) | ~4,500 concurrent streams; each message is only a notification, state is re-read. |
-| Anthropic API behind a **circuit breaker** | Natural-language support answers; rules path when the model is unavailable or fails the output guard. |
+| Anthropic API behind a **circuit breaker** | Reads a support question and chooses which lookups to run; the server writes the answer from their results. When the model is unavailable the server chooses the lookups from the question's wording. |
 | `ROLE` switch (`api`, `worker`, `all`) | One deployable now; API and worker scale separately later. |
 
 Dispatch sequence, from `READY` to an assigned rider:
@@ -307,7 +307,7 @@ riders) limit dispatch throughput first.
 | Postgres down | Every stateful route returns 503 `SERVICE_UNAVAILABLE` (`retryable: true`); `/readyz` 503; `/livez` still 200. | Requests fail fast with a retryable error. | Idempotency keys and webhook event ids make client and provider retries safe. |
 | Worker crash mid-dispatch | The open transaction rolls back: no offer, no reserved slot. | Assignment is delayed by at most one sweep interval. | BullMQ retries the job (3 attempts, exponential backoff); the sweeper re-enqueues any `READY` order with no rider and no pending offer. |
 | Lost delayed `offer-expire` job | The offer stays `PENDING` past `expires_at`. | None beyond the sweep interval. | The sweeper selects `PENDING` offers with `expires_at <= now()` and expires them. Accept also checks `expires_at` against the database clock. |
-| LLM down, slow or wrong | Timeout (`LLM_TIMEOUT_MS`), API error or an answer that fails `validateAnswer` → rules path. Three consecutive failures open the **circuit breaker** for 60 s. | A templated answer with the same `status`, `eta_seconds` and `delay`; `source: "rules"`. | The breaker closes after 60 s. |
+| LLM down, slow or wrong | Timeout (`LLM_TIMEOUT_MS`), API error or routing that skipped a needed lookup → rules path. The model's own text is never used, so a wrong statement cannot reach the customer. Three consecutive failures open the **circuit breaker** for 60 s. | A templated answer with the same `status`, `eta_seconds` and `delay`; `source: "rules"`. | The breaker closes after 60 s. |
 | Duplicate webhook | The `payment_events` insert with `onConflictDoNothing().returning()` returns no row. | `{"received": true, "duplicate": true}` with `WEBHOOK_DUPLICATE_STATUS`; no second transition. | None needed. |
 | Silent rider | No ping for `RIDER_OFFLINE_AFTER_MS` (60 s): excluded from `nearby` at read time; the offline sweep releases its pending offers. | The order is offered to another rider. | The rider's next ping brings it back online. |
 | Duplicate or reordered pub/sub message | The hub reloads state and emits it. | A repeated event with identical content. | None needed. |

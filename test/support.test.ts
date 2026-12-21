@@ -2,7 +2,6 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { orders } from '../src/drizzle_models/schema/index.js';
 import { loadSettings } from '../src/router/configs/settings.js';
-import { validateAnswer } from '../src/router/core/support/rules.js';
 import { startTestApp, type Actors, type ErrorReply, type TestApp } from './helpers.js';
 
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000);
@@ -23,8 +22,7 @@ describe('support assistant (rules path, model unreachable)', () => {
     const res = await ask(a.customers[0].token, { question: 'Where is my order?' });
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ order_id: order.id, status: 'ACCEPTED', intent: 'where_is_my_order', source: 'rules' });
-    expect(res.body.answer).toContain('Status: ACCEPTED');
-    expect(validateAnswer(res.body.answer, 'ACCEPTED')).toBe(true);
+    expect(res.body.answer).toMatch(/^Status: ACCEPTED\. The restaurant has your order and is preparing it\. Estimated arrival in about \d+ min\.$/);
     expect(res.body.tool_calls[0]).toMatchObject({ name: 'get_order_status', input: { order_id: order.id }, output: { status: 'ACCEPTED' } });
     expect(res.body.eta_seconds).toBeGreaterThan(0);
   });
@@ -77,10 +75,4 @@ describe('support assistant (rules path, model unreachable)', () => {
     expect(res.status).toBe(400);
   });
 
-  it('accepts only an answer whose single status literal is the real one', () => {
-    expect(validateAnswer('Status: DELIVERED. Your order has arrived.', 'READY')).toBe(false);
-    expect(validateAnswer('Status: READY. It was DELIVERED earlier.', 'READY')).toBe(false);
-    expect(validateAnswer('Your order is on its way.', 'READY')).toBe(false);
-    expect(validateAnswer('Status: READY. Waiting for a rider.', 'READY')).toBe(true);
-  });
 });
