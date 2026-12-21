@@ -61,14 +61,12 @@ export interface OrderView {
 export async function createOrder(
   state: Pick<AppState, 'store'>,
   customer: UserActor<'customer'>,
-  clientKey: string | undefined,
+  idempotencyKey: string,
   body: OrderCreateRequest,
 ): Promise<CreatedOrder> {
   if (body.total === undefined && !body.items?.length) {
     throw new ApiErrorResponse('VALIDATION_ERROR', 'Provide at least one item or a total', [{ path: 'body', message: 'items or total is required' }]);
   }
-  // a request without a key gets one of its own, so it can never collide with another request and is never replayed
-  const idempotencyKey = clientKey ?? `auto-${randomUUID()}`;
   const { conn } = state.store;
   const restaurant = await findUser(conn, body.restaurant_id);
   if (restaurant?.role !== 'restaurant' || restaurant.location === null) {

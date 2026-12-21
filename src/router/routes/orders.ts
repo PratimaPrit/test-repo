@@ -47,8 +47,8 @@ export const server =
           tags,
           operationId: 'OrdersCreate' satisfies Flow, summary: 'Place an order (idempotent on the Idempotency-Key header)',
           description:
-            'With an `Idempotency-Key`, a repeat of the same request returns the original order (201, header ' +
-            '`Idempotent-Replayed: true`) and the same key with a different body is 422. Without the header every request creates a new order.',
+            'The `Idempotency-Key` header is required (400 without it). A repeat of the same request returns the original order ' +
+            '(201, header `Idempotent-Replayed: true`); the same key with a different body is 422.',
           security: BEARER,
           headers: IdempotencyHeaders,
           body: OrderCreateRequest,

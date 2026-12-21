@@ -284,7 +284,7 @@ Order object (returned by every order route):
 `status`: `PLACED`, `ACCEPTED`, `READY`, `PICKED_UP`, `DELIVERED`, `CANCELLED`.
 `payment_status`: `pending`, `paid`, `failed`, `refund_due` (money was received for an order that is cancelled).
 
-`POST /api/orders` (customer). Header `Idempotency-Key` (1..255 chars) is optional: with it the create is safe to retry, without it every request creates a new order.
+`POST /api/orders` (customer). Header `Idempotency-Key` (1..255 chars) is required; a request without it is 400 `VALIDATION_ERROR` and creates nothing.
 
 ```json
 {"restaurant_id": "…", "items": [{"name": "Masala dosa", "quantity": 2, "price": 125}],
@@ -297,7 +297,7 @@ Order object (returned by every order route):
 - Accepted aliases: `restaurantId` → `restaurant_id`, item `qty` → `quantity`, `delivery_location` → `dropoff`.
 - 201 order with `status: "PLACED"`.
 - Replay with the same key and the same body → 201 with the existing order and header `Idempotent-Replayed: true`. Same key, different body → 422 `IDEMPOTENCY_KEY_REUSED`.
-- Errors: 400 `VALIDATION_ERROR`, 401 `UNAUTHENTICATED`, 403 `FORBIDDEN` (caller is not a customer), 404 `NOT_FOUND` (restaurant missing, not a restaurant, or without a location), 422 `IDEMPOTENCY_KEY_REUSED`.
+- Errors: 400 `VALIDATION_ERROR` (includes a missing or empty `Idempotency-Key`), 401 `UNAUTHENTICATED`, 403 `FORBIDDEN` (caller is not a customer), 404 `NOT_FOUND` (restaurant missing, not a restaurant, or without a location), 422 `IDEMPOTENCY_KEY_REUSED`.
 
 `GET /api/orders/:id` → 200 order, with `eta_seconds`/`eta_at` computed at read
 time. Errors: 404 `ORDER_NOT_FOUND` (unknown id, or the caller is not a party).
@@ -567,7 +567,7 @@ uses a real socket.
 |---|---|
 | `test/auth.test.ts` | Missing, foreign-secret, `alg: none` and query-string tokens are 401, also when the body is invalid; a v7 or nil UUID that matches nothing is 404; the role permission matrix (a role without the route's permission is 403); cross-customer and cross-rider access is refused; no admin self-registration; register, login, duplicate email. |
 | `test/state-machine.test.ts` | Full legal path to `DELIVERED`; illegal jumps are 409; unpaid accept is 402; customer cancel only before `READY`; a repeat of the current status is 200 only for a role that may make the move and 409 on a finished order; cancelling a paid order leaves `refund_due`; cancel frees the rider. |
-| `test/idempotency.test.ts` | 20 parallel creates with one key give one order; same key with another body is 422; no header creates a new order each time; alias field names and numeric `total`. |
+| `test/idempotency.test.ts` | 20 parallel creates with one key give one order; same key with another body is 422; a missing or empty key is 400 and creates nothing; alias field names and numeric `total`. |
 | `test/payments.test.ts` | Valid signature accepts and pays the order; flipped digit, altered body, old timestamp and missing header are 401; a repeated event id is processed once; unknown order is 404 and does not consume the id; a payment for a cancelled order leaves `refund_due`; malformed signed event is 400. |
 | `test/location.test.ts` | `nearby` returns riders nearest first; a ping marks the rider online; out-of-range coordinates are 400; a silent rider goes offline and gets no offer. |
 | `test/dispatch-race.test.ts` | 25 racing dispatches give one pending offer; 10 parallel accepts assign once; accept after expiry is 409 and releases the slot; nearest idle rider first; batching; expiry re-offers to another rider; 10 riders and 30 orders never double-assign or exceed capacity. |
@@ -634,7 +634,7 @@ Behaviours the brief does not specify, chosen as follows. Each is a one-line cha
 - Signature failures are **401**.
 - `/api/eval/actors` returns **200**.
 - An order the caller is not a party to is **404**, the same as an unknown id, so order ids cannot be probed.
-- `Idempotency-Key` is optional on `POST /api/orders`; a request without it is accepted and not deduplicated.
+- `Idempotency-Key` is mandatory on `POST /api/orders`; a request without it is 400. The brief lists the route "with an Idempotency-Key header" and asks for idempotent creation, so every create carries the guarantee.
 - A successful payment webhook moves `PLACED → ACCEPTED` automatically, and a later restaurant `ACCEPTED` call is a retry that returns 200. This satisfies both readings of "only accept the order after payment succeeds".
 - Only location pings keep a rider online. Eval-created riders start online at a random point near `near` for 60 s.
 - The webhook `amount` is stored, not compared with `total`. The brief says to accept the order after payment succeeds and does not define the amount's unit, so a verified `payment.succeeded` event is the condition.
