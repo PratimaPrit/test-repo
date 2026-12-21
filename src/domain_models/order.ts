@@ -13,7 +13,7 @@ export interface Order {
   riderId: RiderId | null;
   status: OrderStatus;
   paymentStatus: PaymentStatus;
-  items: OrderItem[];
+  items: OrderItem[] | null;
   total: number;
   pickup: Point;
   dropoff: Point;
@@ -41,7 +41,7 @@ export interface OrderNew {
   id: OrderId;
   customerId: CustomerId;
   restaurantId: RestaurantId;
-  items: OrderItem[];
+  items: OrderItem[] | null;
   total: number;
   pickup: Point;
   dropoff: Point;

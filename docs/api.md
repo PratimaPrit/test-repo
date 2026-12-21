@@ -95,7 +95,7 @@ Both are exempt from auth and rate limiting.
 ```
 
 - Common fields: `name` 1..80 chars, `email` 3..254 chars containing `@` (stored lower-cased), `password` 10..128 chars.
-- `customer`: `lat`/`lng` optional (the default dropoff). `restaurant`: `lat`/`lng` required (the pickup point). `rider`: `capacity` optional, 1..10 (default 2); a rider has no stored location.
+- `customer`: `lat`/`lng` optional (the saved dropoff). `restaurant`: `lat`/`lng` required (the pickup point). `rider`: `capacity` required, 1..10; a rider has no stored location.
 - There is no `admin` variant, so `role: "admin"` (or any other value) is 400.
 - 201 `{"token": "...", "user": {"id", "role", "name", "email"}}`.
 - Errors: 400 `VALIDATION_ERROR`, 409 `EMAIL_TAKEN`. Limited to 10 requests per minute per IP.
@@ -128,9 +128,10 @@ Order object (returned by every order route):
  "total": 250, "dropoff": {"lat": 12.98, "lng": 77.6}}
 ```
 
-- `items` optional, max 100; each `{name?: string ≤ 120, quantity?: int 1..100 (default 1), price?: number 0..100000 (default 0)}`. `total` optional, number 0..1000000000. At least one of non-empty `items` or `total` is required, else 400.
-- `total` = sum of `price × quantity` when any item has a price, else body `total`, else 0.
-- Pickup is the restaurant's stored location. `dropoff` defaults to the customer's stored location; neither present → 400.
+- `items` optional, max 100; each `{name?: string ≤ 120, quantity?: int 1..100, price?: number 0..100000}`. `total` optional, number 0..1000000000.
+- Nothing is filled in. Items are stored exactly as sent, and the order's `items` is `null` when none were sent.
+- `total` = sum of `price × quantity` when there is at least one item and every item has both; otherwise the body `total`. Neither → 400 `VALIDATION_ERROR`.
+- Pickup is the restaurant's stored location. Without `dropoff` the customer's saved location is used; neither present → 400.
 - Accepted aliases: `restaurantId` → `restaurant_id`, item `qty` → `quantity`, `delivery_location` → `dropoff`.
 - 201 order with `status: "PLACED"`.
 - Replay with the same key and the same body → 201 with the existing order and header `Idempotent-Replayed: true`. Same key, different body → 422 `IDEMPOTENCY_KEY_REUSED`.
@@ -322,7 +323,7 @@ first dispatch radius and favours batching; it never changes `total`.
 `GET /api/admin/delays?since_hours=24&limit=200` (admin) → 200
 `{"summary": {"<reason_code>": <count>}, "orders": [{"order_id", "status", …delay fields}]}`
 for orders in the window that are late or whose reason is not `ON_TIME`.
-`since_hours` 1..720 (default 24), `limit` 1..1000 (default 200).
+`since_hours` 1..720 and `limit` 1..1000, both required.
 The whole window is examined: `summary` counts every delayed order in it, and
 `orders` lists the newest `limit` of them. On-time orders never use up the limit.
 

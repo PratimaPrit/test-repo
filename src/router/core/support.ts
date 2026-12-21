@@ -26,7 +26,7 @@ async function resolveOrder(state: SupportDeps, caller: SupportCaller, orderId: 
     const order = await findOrder(conn, orderId);
     // same response for "does not exist" and "not yours": the endpoint must not confirm other customers' order ids
     if (!order || (caller.role !== 'admin' && order.customerId !== caller.id)) {
-      throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
+      throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found', []);
     }
     return order;
   } else {
@@ -67,7 +67,7 @@ async function answerAbout(
   // The structured fields always come from these deterministic reads, never from model text.
   const facts = makeTools(state, caller);
   const [report, delay] = await Promise.all([facts.getOrderStatus(order.id), facts.getDelayAnalysis(order.id)]);
-  if ('error' in report || 'error' in delay) throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
+  if ('error' in report || 'error' in delay) throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found', []);
 
   // The model's part is to choose the lookups. Its own words are never used: the answer is composed below from the
   // same facts as the structured fields, whichever path decided what to include.

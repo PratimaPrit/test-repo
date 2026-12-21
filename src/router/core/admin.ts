@@ -7,7 +7,7 @@ import { countOutbox } from '../../storage_impl/outbox.js';
 import type { AppState } from '../routes/app.js';
 import { classifyDelay } from './support/delay.js';
 
-const REPORT_PAGE = 500;
+export const REPORT_PAGE = 500;
 
 // Whether an order is delayed is decided by classifyDelay, not by SQL, so the whole window is read (a page at a
 // time) and the limit applies to delayed orders only: `summary` counts every one, `orders` lists the newest `limit`.
@@ -15,7 +15,7 @@ export async function delayReport(
   state: Pick<AppState, 'store'>,
   sinceHours: number,
   limit: number,
-  pageSize = REPORT_PAGE,
+  pageSize: number,
 ): Promise<DelayReportResponse> {
   const { conn } = state.store;
   const now = new Date();

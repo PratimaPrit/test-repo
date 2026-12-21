@@ -8,4 +8,4 @@ export const REDIS_ARG_FROMLONLAT = 'FROMLONLAT';
 export const REDIS_ARG_BYRADIUS = 'BYRADIUS';
 export const REDIS_UNIT_METRES = 'm';
 
-export const DEFAULT_CONNECT_TIMEOUT_MS = 10_000;
+export const CONNECT_TIMEOUT_MS = 10_000;

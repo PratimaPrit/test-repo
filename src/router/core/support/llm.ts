@@ -93,10 +93,10 @@ export function makeLlm(config: LlmConfig, log: FastifyBaseLogger): SupportLlm {
       failures = 0;
       return true;
     } catch (err) {
-      const refused = err instanceof Anthropic.APIError ? REFUSALS[err.status ?? 0] : undefined;
+      const refused = err instanceof Anthropic.APIError && err.status !== undefined ? REFUSALS[err.status] : undefined;
       if (refused !== undefined) {
         log.error({ err, model: config.ANTHROPIC_MODEL }, 'support_llm_misconfigured');
-        throw new ApiErrorResponse('SERVICE_UNAVAILABLE', refused);
+        throw new ApiErrorResponse('SERVICE_UNAVAILABLE', refused, []);
       }
       failures += 1;
       if (failures >= BREAKER_THRESHOLD) {

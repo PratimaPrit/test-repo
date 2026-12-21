@@ -49,7 +49,11 @@ function blame(stage: Stage, order: Order, expiredOffers: number): DelayReason {
     case 'prep':
       return 'RESTAURANT_PREP_SLOW';
     case 'assignment':
-      return (order.surgeRatio ?? 0) >= HIGH_DEMAND_RATIO ? 'HIGH_DEMAND' : expiredOffers > 0 ? 'RIDER_UNRESPONSIVE' : 'NO_RIDER_AVAILABLE';
+      return order.surgeRatio !== null && order.surgeRatio >= HIGH_DEMAND_RATIO
+        ? 'HIGH_DEMAND'
+        : expiredOffers > 0
+          ? 'RIDER_UNRESPONSIVE'
+          : 'NO_RIDER_AVAILABLE';
     case 'pickup':
       return 'RIDER_PICKUP_DELAY';
     case 'transit':
@@ -69,8 +73,10 @@ export function classifyDelay(order: Order, expiredOffers: number, now: Date): D
 
   let worst: { stage: Stage; overrun: number } | undefined;
   for (const stage of STAGES) {
-    const overrun = (seconds(stage) ?? 0) - table[stage].limitS;
-    if (overrun > 0 && overrun > (worst?.overrun ?? 0)) worst = { stage, overrun };
+    // a stage not yet started has no duration, so it cannot be the one running late
+    const taken = seconds(stage);
+    const overrun = taken === null ? null : taken - table[stage].limitS;
+    if (overrun !== null && overrun > 0 && (worst === undefined || overrun > worst.overrun)) worst = { stage, overrun };
   }
 
   const cancelled = order.status === 'CANCELLED';

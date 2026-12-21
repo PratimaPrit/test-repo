@@ -105,7 +105,7 @@ describe('authentication and authorization', () => {
   it('opens each route only to roles holding its permission', async () => {
     const [customer, restaurant, rider] = [a.customers[0], a.restaurants[0], a.riders[0]];
     const admin = t.token('admin');
-    const order = { restaurant_id: restaurant.id, items: [{ name: 'Dosa', price: 90 }], dropoff: NEAR };
+    const order = { restaurant_id: restaurant.id, items: [{ name: 'Dosa', quantity: 1, price: 90 }], dropoff: NEAR };
     const place = (token: string) => t.call('POST', '/api/orders', { token, body: order, headers: { 'idempotency-key': token.slice(-16) } });
     const status = async (method: 'GET' | 'POST', url: string, token: string, body?: object) => (await t.call(method, url, { token, body })).status;
 

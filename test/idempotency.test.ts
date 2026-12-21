@@ -57,4 +57,23 @@ describe('idempotent order creation', () => {
     expect(res.body).toMatchObject({ status: 'PLACED', total: 37.5, payment_status: 'pending', dropoff: NEAR });
     expect(res.body.items).toEqual([{ name: 'Vada', quantity: 3, price: 12.5 }]);
   });
+
+  it('stores what was sent and fills in nothing', async () => {
+    const place = (key: string, body: object) =>
+      t.call('POST', '/api/orders', {
+        token: a.customers[0].token,
+        headers: { 'idempotency-key': key },
+        body: { restaurant_id: a.restaurants[0].id, dropoff: NEAR, ...body },
+      });
+
+    const unpriced = await place('key-unpriced', { items: [{ name: 'Tea' }], total: 120 });
+    expect([unpriced.status, unpriced.body.total, unpriced.body.items]).toEqual([201, 120, [{ name: 'Tea' }]]);
+
+    const totalOnly = await place('key-total-only', { total: 50 });
+    expect([totalOnly.status, totalOnly.body.total, totalOnly.body.items]).toEqual([201, 50, null]);
+
+    // no quantity and no total: nothing to compute the total from, and no quantity is assumed
+    const noQuantity = await place('key-no-quantity', { items: [{ name: 'Tea', price: 10 }] });
+    expect([noQuantity.status, (noQuantity.body as ErrorReply).error.code]).toEqual([400, 'VALIDATION_ERROR']);
+  });
 });

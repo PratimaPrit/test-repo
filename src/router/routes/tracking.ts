@@ -22,9 +22,9 @@ export const server =
     function acquire(userId: UserId): () => void {
       const mine = streamsByUser.get(userId) ?? 0;
       if (mine >= state.conf.TRACK_STREAMS_PER_USER) {
-        throw new ApiErrorResponse('TOO_MANY_STREAMS', 'Too many open tracking streams for this user');
+        throw new ApiErrorResponse('TOO_MANY_STREAMS', 'Too many open tracking streams for this user', []);
       }
-      if (state.hub.streams >= MAX_STREAMS) throw new ApiErrorResponse('SERVICE_UNAVAILABLE', 'Tracking is at capacity, retry shortly');
+      if (state.hub.streams >= MAX_STREAMS) throw new ApiErrorResponse('SERVICE_UNAVAILABLE', 'Tracking is at capacity, retry shortly', []);
       streamsByUser.set(userId, mine + 1);
       return () => {
         const left = (streamsByUser.get(userId) ?? 1) - 1;

@@ -166,7 +166,7 @@ async function settleOffer(tx: Transaction, rider: UserActor, { id: offerId, ord
     await resolveOffer(tx, offerId, 'EXPIRED');
     await releaseSlot(tx, riderId);
     await insertOrderEvent(tx, { orderId, type: 'offer', actor: SYSTEM, meta: { offer_id: offerId, rider_id: riderId, outcome: 'expired' } });
-    await insertOutbox(tx, 'dispatch.requested', { order_id: orderId });
+    await insertOutbox(tx, 'dispatch.requested', { order_id: orderId }, 0);
     return { outcome: 'unavailable' };
   } else if (!dispatchable(order)) {
     await resolveOffer(tx, offerId, 'CANCELLED');
@@ -179,8 +179,8 @@ async function settleOffer(tx: Transaction, rider: UserActor, { id: offerId, ord
     const batchId = offer.batchedWith !== null && others.includes(offer.batchedWith) ? await joinBatch(tx, orderId, offer.batchedWith) : assigned.batchId;
     await confirmSlot(tx, riderId);
     await insertOrderEvent(tx, { orderId, type: 'assignment', actor: rider, meta: { offer_id: offerId, batched_with: offer.batchedWith } });
-    await insertOutbox(tx, 'order.event', { type: 'assignment', order_id: orderId });
-    for (const otherId of others) await insertOutbox(tx, 'order.event', { type: 'route', order_id: otherId });
+    await insertOutbox(tx, 'order.event', { type: 'assignment', order_id: orderId }, 0);
+    for (const otherId of others) await insertOutbox(tx, 'order.event', { type: 'route', order_id: otherId }, 0);
     return { outcome: 'accepted', offer: { ...offer, status: 'ACCEPTED' }, order: { ...assigned, batchId } };
   }
 }
@@ -199,7 +199,7 @@ async function expire(state: Pick<AppState, 'store'>, { id, orderId }: OfferRef,
     if (expired) {
       await releaseSlot(tx, expired.riderId);
       await insertOrderEvent(tx, { orderId, type: 'offer', actor: SYSTEM, meta: { offer_id: id, rider_id: expired.riderId, outcome: 'expired' } });
-      await insertOutbox(tx, 'dispatch.requested', { order_id: orderId });
+      await insertOutbox(tx, 'dispatch.requested', { order_id: orderId }, 0);
     }
     return expired !== undefined;
   });

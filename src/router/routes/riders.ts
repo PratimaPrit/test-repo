@@ -137,9 +137,9 @@ export const server =
             const result = await acceptOffer(state, { id: request.params.id, role: 'rider' }, request.params.offerId);
             switch (result.outcome) {
               case 'not_found':
-                throw new ApiErrorResponse('OFFER_NOT_FOUND', 'Offer not found');
+                throw new ApiErrorResponse('OFFER_NOT_FOUND', 'Offer not found', []);
               case 'unavailable':
-                throw new ApiErrorResponse('OFFER_NOT_AVAILABLE', 'This offer has expired or the order was assigned elsewhere');
+                throw new ApiErrorResponse('OFFER_NOT_AVAILABLE', 'This offer has expired or the order was assigned elsewhere', []);
               case 'accepted':
                 return {
                   offer_id: result.offer.id,

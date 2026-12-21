@@ -53,7 +53,7 @@ function seal(value: string | undefined) {
   return value === undefined ? undefined : new Secret(value);
 }
 
-export function loadSettings(env: SettingsInput = process.env): Settings {
+export function loadSettings(env: SettingsInput): Settings {
   const set = Object.keys(SettingsSchema.properties)
     .map((key) => [key, env[key]] as const)
     .filter(([, value]) => value !== undefined && value !== '');

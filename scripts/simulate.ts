@@ -73,17 +73,17 @@ interface Rider {
 
 const { values: argv } = parseArgs({
   options: {
-    base: { type: 'string', default: 'http://localhost:8080' },
-    orders: { type: 'string', default: '200' },
-    riders: { type: 'string', default: '100' },
-    restaurants: { type: 'string', default: '10' },
-    customers: { type: 'string', default: '50' },
-    duration: { type: 'string', default: '120' },
+    base: { type: 'string' },
+    orders: { type: 'string' },
+    riders: { type: 'string' },
+    restaurants: { type: 'string' },
+    customers: { type: 'string' },
+    duration: { type: 'string' },
     secret: { type: 'string' },
-    lat: { type: 'string', default: '12.9716' },
-    lng: { type: 'string', default: '77.5946' },
-    'accept-rate': { type: 'string', default: '0.9' },
-    'min-delivered': { type: 'string', default: '0.9' },
+    lat: { type: 'string' },
+    lng: { type: 'string' },
+    'accept-rate': { type: 'string' },
+    'min-delivered': { type: 'string' },
   },
 });
 
@@ -92,26 +92,31 @@ function fail(message: string): never {
   process.exit(2);
 }
 
-function num(name: keyof typeof argv, min: number, max: number, integer = false): number {
-  const n = Number(argv[name]);
+// Every flag is required: a run uses exactly what it was given.
+function flag(name: keyof typeof argv): string {
+  const value = argv[name];
+  if (value === undefined) fail(`--${name} is required`);
+  return value;
+}
+
+function num(name: keyof typeof argv, min: number, max: number, integer: boolean): number {
+  const n = Number(flag(name));
   if (!Number.isFinite(n) || n < min || n > max || (integer && !Number.isInteger(n))) {
     fail(`--${name} must be ${integer ? 'an integer' : 'a number'} in ${min}..${max}, got "${argv[name]}"`);
   }
   return n;
 }
 
-const secret = argv.secret ?? process.env.WEBHOOK_SECRET;
-if (!secret) fail('webhook secret missing: pass --secret or set WEBHOOK_SECRET');
-
-const base = argv.base.replace(/\/+$/, '');
+const secret = flag('secret');
+const base = flag('base').replace(/\/+$/, '');
 const nOrders = num('orders', 1, 1_000_000, true);
 const nRiders = num('riders', 0, 1000, true);
 const nRestaurants = num('restaurants', 1, 1000, true);
 const nCustomers = num('customers', 1, 1000, true);
-const durationS = num('duration', 0, 86_400);
-const near: Point = { lat: num('lat', -90, 90), lng: num('lng', -180, 180) };
-const acceptRate = num('accept-rate', 0, 1);
-const minDelivered = num('min-delivered', 0, 1);
+const durationS = num('duration', 0, 86_400, false);
+const near: Point = { lat: num('lat', -90, 90, false), lng: num('lng', -180, 180, false) };
+const acceptRate = num('accept-rate', 0, 1, false);
+const minDelivered = num('min-delivered', 0, 1, false);
 
 const PING_EVERY_TICKS = 5;
 const STEP_M = 400;
@@ -174,12 +179,12 @@ function parseJson(text: string): unknown {
   }
 }
 
-async function attempt(init: RequestInit, path: string, tolerate: readonly number[]): Promise<Res & { retryAfterS: number }> {
+async function attempt(init: RequestInit, path: string, tolerate: readonly number[] | undefined): Promise<Res & { retryAfterS: number }> {
   try {
     const res = await fetch(base + path, { ...init, signal: AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), shutdown.signal]) });
     const body = parseJson(await res.text());
     const after = Number(res.headers.get('retry-after'));
-    if (!res.ok && !tolerate.includes(res.status)) countError(String(res.status));
+    if (!res.ok && !(tolerate !== undefined && tolerate.includes(res.status))) countError(String(res.status));
     return { status: res.status, ok: res.ok, body, retryAfterS: Number.isFinite(after) && after > 0 ? Math.min(after, 60) : 1 };
   } catch {
     if (!stopped) countError('network');
@@ -187,13 +192,13 @@ async function attempt(init: RequestInit, path: string, tolerate: readonly numbe
   }
 }
 
-async function call(method: 'GET' | 'POST', path: string, opts: CallOpts = {}): Promise<Res> {
+async function call(method: 'GET' | 'POST', path: string, opts: CallOpts): Promise<Res> {
   const headers: Record<string, string> = { ...opts.headers };
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
   const body = opts.raw ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body));
   if (body !== undefined) headers['content-type'] = 'application/json';
   const init = { method, headers, body };
-  const tolerate = opts.tolerate ?? [];
+  const tolerate = opts.tolerate;
 
   let res = await attempt(init, path, tolerate);
   for (let retries = 0; res.status === 429 && opts.retry429 === true && retries < MAX_429_RETRIES && !stopped; retries++) {

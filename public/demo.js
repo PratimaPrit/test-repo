@@ -48,20 +48,20 @@ class ApiError extends Error {
 
 async function readError(res) {
   let code = `HTTP_${res.status}`;
-  let message = res.statusText || 'Request failed';
+  let message = res.statusText;
   try {
     const body = await res.json();
     if (body && body.error) {
-      code = body.error.code ?? code;
-      message = body.error.message ?? message;
+      code = body.error.code;
+      message = body.error.message;
     }
   } catch {
-    // non-JSON error body: keep the HTTP status text
+    // non-JSON error body: keep the HTTP status and its text
   }
   return new ApiError(res.status, code, message);
 }
 
-async function api(method, path, { token, body, headers, signal } = {}) {
+async function api(method, path, { token, body, headers, signal }) {
   const h = { ...headers };
   if (token) h.authorization = `Bearer ${token}`;
   if (body !== undefined) h['content-type'] = 'application/json';
@@ -116,23 +116,21 @@ function parseOrNull(text) {
 }
 
 function makeSseParser(onEvent, onRetry) {
+  // tracking frames are unnamed (their type is inside data), so the `event:` field is not read
   let buffer = '';
-  let eventType = '';
   let data = [];
   let lastId = '';
 
   function line(text) {
     if (text === '') {
-      if (data.length > 0) onEvent({ id: lastId, event: eventType || 'message', data: data.join('\n') });
-      eventType = '';
+      if (data.length > 0) onEvent({ id: lastId, data: data.join('\n') });
       data = [];
     } else if (!text.startsWith(':')) {
       const colon = text.indexOf(':');
       const field = colon === -1 ? text : text.slice(0, colon);
       const rest = colon === -1 ? '' : text.slice(colon + 1);
       const value = rest.startsWith(' ') ? rest.slice(1) : rest;
-      if (field === 'event') eventType = value;
-      else if (field === 'data') data.push(value);
+      if (field === 'data') data.push(value);
       else if (field === 'id') lastId = value;
       else if (field === 'retry' && /^\d+$/.test(value)) onRetry(Number(value));
     }
@@ -150,7 +148,7 @@ function makeSseParser(onEvent, onRetry) {
   };
 }
 
-function setMessage(text, isError = false) {
+function setMessage(text, isError) {
   el.message.textContent = text;
   el.message.hidden = !text;
   el.message.classList.toggle('error', isError);
@@ -160,7 +158,7 @@ function describeError(err) {
   return err instanceof ApiError ? `${err.code}: ${err.message}` : String(err && err.message ? err.message : err);
 }
 
-function addLog(kind, text, isError = false) {
+function addLog(kind, text, isError) {
   const row = document.createElement('li');
   if (isError) row.className = 'error';
   for (const [cls, value] of [['time', new Date().toLocaleTimeString()], ['kind', kind], ['text', text]]) {
@@ -299,7 +297,7 @@ function applyTrackEvent(eventName, data) {
   if (typeof data.eta_seconds === 'number') parts.push(`eta=${data.eta_seconds}s`);
   if (data.rider_id) parts.push(`rider=…${String(data.rider_id).slice(-6)}`);
   if (data.rider_location) parts.push(`at ${data.rider_location.lat.toFixed(5)},${data.rider_location.lng.toFixed(5)}`);
-  addLog(eventName, parts.join(' '));
+  addLog(eventName, parts.join(' '), false);
 }
 
 function startSession() {
@@ -313,7 +311,7 @@ function startSession() {
   el.orderId.textContent = 'none';
   el.etaAt.textContent = '';
   el.log.replaceChildren();
-  setMessage('');
+  setMessage('', false);
   renderTimeline();
   renderEta();
   renderMap();
@@ -351,7 +349,7 @@ async function track(orderId, token, signal) {
         retryMs = ms;
       });
       open = !TERMINAL.has(view.status);
-      addLog('stream', open ? `ended, reconnecting in ${retryMs} ms` : 'closed by server');
+      addLog('stream', open ? `ended, reconnecting in ${retryMs} ms` : 'closed by server', false);
     } catch (err) {
       const aborted = isAbort(err, signal);
       // a 4xx will not fix itself (auth, not found, stream cap)
@@ -390,8 +388,8 @@ function riderStart(pickup, dropoff) {
 async function runDemo() {
   const signal = startSession();
   const step = (text) => {
-    setMessage(text);
-    addLog('demo', text);
+    setMessage(text, false);
+    addLog('demo', text, false);
   };
   try {
     step('Creating actors');
@@ -466,7 +464,7 @@ async function runDemo() {
     for (let i = 0; !offer; i++) {
       await ping();
       const res = await api('GET', `${riderPath}/offers`, { token: rider.token, signal });
-      offer = (res.offers || []).find((o) => o.order_id === order.id) ?? null;
+      offer = res.offers.find((o) => o.order_id === order.id) ?? null;
       if (!offer && i >= 45) throw new Error('No offer reached the rider. Is the dispatch worker running (ROLE=all or worker)?');
       if (!offer) await sleep(1000, signal);
     }
@@ -506,10 +504,10 @@ async function runDemo() {
 async function trackOnly(orderId, token) {
   const signal = startSession();
   try {
-    setMessage('Loading order');
+    setMessage('Loading order', false);
     const order = await api('GET', `/api/orders/${encodeURIComponent(orderId)}`, { token, signal });
     applyOrder(order);
-    setMessage(`Tracking order ${order.id}`);
+    setMessage(`Tracking order ${order.id}`, false);
     await track(order.id, token, signal);
   } catch (err) {
     if (!isAbort(err, signal)) {

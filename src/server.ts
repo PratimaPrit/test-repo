@@ -7,7 +7,7 @@ import { migrate } from './storage_impl/database/store.js';
 
 const SHUTDOWN_GRACE_MS = 10_000;
 
-const conf = loadSettings();
+const conf = loadSettings(process.env);
 await migrate(conf);
 const state = await buildAppState(conf);
 const { log } = state;

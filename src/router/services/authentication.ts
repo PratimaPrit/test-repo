@@ -19,13 +19,14 @@ export interface AuthenticateAndFetch<T> {
 }
 
 const BEARER = /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)$/;
-const unauthenticated = () => new ApiErrorResponse('UNAUTHENTICATED', 'A valid bearer token is required');
+const unauthenticated = () => new ApiErrorResponse('UNAUTHENTICATED', 'A valid bearer token is required', []);
 // A verified token was signed by this server, which only ever issues an id together with the role it belongs to.
 const actorOf = <R extends Role>(id: UserId, role: R) => ({ id, role }) as UserActor<R>;
 
 // Tokens are read from the Authorization header only: never a query string or a cookie.
 export function parseJwtPayload(request: FastifyRequest, state: AuthState): AuthToken {
-  const token = BEARER.exec(request.headers.authorization ?? '')?.[1];
+  const header = request.headers.authorization;
+  const token = header === undefined ? undefined : BEARER.exec(header)?.[1];
   if (token === undefined) throw unauthenticated();
   try {
     return state.jwt.decode(token);
@@ -85,7 +86,7 @@ export class JWTAuthRiderFromRoute<P extends Permission> extends HeaderAuth<User
     const actor = actorOf(sub, role);
     const { id } = request.params as { id: string };
     if (role !== 'admin' && sub !== id) {
-      throw new ApiErrorResponse('FORBIDDEN', 'Riders may only act on their own resources');
+      throw new ApiErrorResponse('FORBIDDEN', 'Riders may only act on their own resources', []);
     }
     return actor;
   }
@@ -96,10 +97,11 @@ export class EvalHookAuth extends HeaderAuth<null> {
   protected prove(request: FastifyRequest, state: AuthState): null {
     const expected = state.conf.EVAL_HOOK_TOKEN;
     if (expected !== undefined) {
-      const given = Buffer.from(String(request.headers['x-eval-token'] ?? ''));
+      const header = request.headers['x-eval-token'];
+      const given = typeof header === 'string' ? Buffer.from(header) : undefined;
       const wanted = Buffer.from(expected.expose());
-      if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) {
-        throw new ApiErrorResponse('UNAUTHENTICATED', 'A valid X-Eval-Token header is required');
+      if (given === undefined || given.length !== wanted.length || !timingSafeEqual(given, wanted)) {
+        throw new ApiErrorResponse('UNAUTHENTICATED', 'A valid X-Eval-Token header is required', []);
       }
     }
     return null;

@@ -41,19 +41,25 @@ places orders at a uniform rate, pays each with a locally signed webhook, marks
 them `READY`, and runs riders that ping every 5 s, poll offers every second,
 accept, pick up and deliver. The server needs `EVAL_HOOKS_ENABLED=true`.
 
+Every flag is required; a missing one stops the run with exit code 2 before anything is sent. The grading-scale run:
+
 ```sh
-npm run simulate -- --orders 300 --riders 100 --duration 120
+npm run simulate -- --base http://localhost:8080 --secret "$WEBHOOK_SECRET" \
+  --orders 300 --riders 100 --restaurants 10 --customers 50 --duration 120 \
+  --lat 12.9716 --lng 77.5946 --accept-rate 0.9 --min-delivered 0.9
 ```
 
-| Flag | Default | Meaning |
+Set `WEBHOOK_SECRET` in your shell to the server's value first; the simulator does not read `.env` for it.
+
+| Flag | Value above | Meaning |
 |---|---|---|
 | `--base` | `http://localhost:8080` | server base URL |
-| `--orders` | `200` | orders to create (at least 1) |
+| `--secret` | the server's `WEBHOOK_SECRET` | webhook signing secret |
+| `--orders` | `300` | orders to create (at least 1) |
 | `--riders` | `100` | riders |
 | `--restaurants` | `10` | restaurants |
 | `--customers` | `50` | customers |
 | `--duration` | `120` | seconds over which orders are created; the run ends when all are delivered or at `duration + 90` s |
-| `--secret` | `$WEBHOOK_SECRET` | webhook signing secret |
 | `--lat`, `--lng` | `12.9716`, `77.5946` | centre point |
 | `--accept-rate` | `0.9` | probability a rider accepts an offer |
 | `--min-delivered` | `0.9` | share of the orders that must be delivered by the cutoff for the run to pass |

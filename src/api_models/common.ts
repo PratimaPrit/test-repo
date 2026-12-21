@@ -36,7 +36,7 @@ export function literalUnion<V extends string[]>(values: readonly [...V], option
 export const AUTH_ERRORS = ['UNAUTHENTICATED', 'FORBIDDEN', 'RATE_LIMITED'] as const satisfies readonly ErrorCode[];
 
 // Response map for a route: its success bodies plus one documented response per status its error codes map to.
-export function withErrors<R extends Record<number, TSchema>>(success: R, codes: readonly ErrorCode[] = []) {
+export function withErrors<R extends Record<number, TSchema>>(success: R, codes: readonly ErrorCode[]) {
   const documented: Record<number, TSchema> = {};
   for (const [status, group] of Map.groupBy(codes, (code) => ERROR_STATUS[code])) {
     documented[status] = { ...ErrorResponse, description: `Error envelope with code ${group.join(' or ')}` };

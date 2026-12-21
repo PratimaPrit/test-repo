@@ -2,7 +2,7 @@ import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { DelayReportRequest, DelayReportResponse, StatsResponse } from '../../api_models/admin.js';
 import { AUTH_ERRORS, BEARER, withErrors } from '../../api_models/common.js';
 import type { Flow } from '../../common_enums/flow.js';
-import { delayReport, stats } from '../core/admin.js';
+import { delayReport, REPORT_PAGE, stats } from '../core/admin.js';
 import { serverWrap } from '../services/api.js';
 import { JWTAuth } from '../services/authentication.js';
 import type { AppState } from './app.js';
@@ -30,7 +30,7 @@ export const server =
           'DelayReport',
           state,
           request,
-          (state) => delayReport(state, request.query.since_hours ?? 24, request.query.limit ?? 200),
+          (state) => delayReport(state, request.query.since_hours, request.query.limit, REPORT_PAGE),
           operationsRead,
         ),
     );

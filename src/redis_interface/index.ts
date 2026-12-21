@@ -1,6 +1,6 @@
 import { Redis, type RedisOptions } from 'ioredis';
 import { RedisCommands } from './commands.js';
-import { DEFAULT_CONNECT_TIMEOUT_MS } from './constant.js';
+import { CONNECT_TIMEOUT_MS } from './constant.js';
 import { RedisError } from './errors.js';
 import type { PubSubMessage, RedisSettings } from './types.js';
 
@@ -9,7 +9,7 @@ export { RedisError, type RedisErrorKind } from './errors.js';
 export type { GeoMember, GeoSearchEntry, PubSubMessage, RedisSettings, ScoreBound } from './types.js';
 export type { Redis as RedisClient };
 
-function connect(url: string, options: RedisOptions = {}): Redis {
+function connect(url: string, options: RedisOptions): Redis {
   let target: URL;
   try {
     target = new URL(url);
@@ -24,7 +24,7 @@ function connect(url: string, options: RedisOptions = {}): Redis {
 function whenReady(client: Redis): Promise<void> {
   const { promise, resolve, reject } = Promise.withResolvers<void>();
   if (client.status === 'ready') resolve();
-  const timer = setTimeout(() => reject(new RedisError('RedisConnectionError')), DEFAULT_CONNECT_TIMEOUT_MS);
+  const timer = setTimeout(() => reject(new RedisError('RedisConnectionError')), CONNECT_TIMEOUT_MS);
   client.once('ready', resolve);
   return promise.finally(() => clearTimeout(timer));
 }
@@ -76,7 +76,7 @@ export class RedisConnectionPool extends RedisCommands {
   static async new(settings: RedisSettings, onError: (err: Error) => void): Promise<RedisConnectionPool> {
     // commands fail fast while disconnected, so callers (rate limiter, pings) degrade instead of hanging
     const pool = connect(settings.url, { enableOfflineQueue: false });
-    const connection = new RedisConnectionPool(pool, connect(settings.url), settings, onError);
+    const connection = new RedisConnectionPool(pool, connect(settings.url, {}), settings, onError);
     await whenReady(pool);
     return connection;
   }
@@ -87,7 +87,7 @@ export class RedisConnectionPool extends RedisCommands {
 
   // A further connection owned by this pool, for a consumer that blocks on its own connection (the job queue).
   createClient(): Redis {
-    const client = connect(this.settings.url);
+    const client = connect(this.settings.url, {});
     client.on('error', this.onError);
     this.owned.push(client);
     return client;

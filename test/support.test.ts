@@ -36,7 +36,8 @@ describe('delay report for operations', () => {
     await t.paidOrder(customer, a.restaurants[0]);
     await t.paidOrder(customer, a.restaurants[0]);
 
-    const res = await report('limit=2');
+    expect((await report('limit=2')).status).toBe(400);
+    const res = await report('since_hours=24&limit=2');
     expect(res.body.summary).toEqual({ RESTAURANT_PREP_SLOW: 1 });
     expect(res.body.orders.map((row: { order_id: string }) => row.order_id)).toEqual([late.id]);
   });

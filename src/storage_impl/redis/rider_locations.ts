@@ -69,15 +69,15 @@ export function makeRiderLocationStore(redis: RedisConnectionPool, conf: Pick<Se
       const seen = found.length === 0 ? [] : await redis.sortedSetScores(SEEN_KEY, found.map((entry) => entry.member));
       const cutoff = staleBefore();
       const riders = found
-        .filter((_, index) => (seen[index] ?? 0) >= cutoff)
+        .filter((_, index) => seen[index] !== undefined && seen[index] >= cutoff)
         .map(({ member, distanceM, point }) => ({ id: riderIdOf(member), distM: distanceM, ...point }));
       // judged on what the index returned, not on who is still online: stale entries must not hide riders behind them
       return { riders, truncated: found.length === count };
     },
 
     async position(riderId) {
-      const [at, ts = 0] = await Promise.all([redis.geoPosition(GEO_KEY, riderId), redis.sortedSetScore(SEEN_KEY, riderId)]);
-      return at === undefined || ts < staleBefore() ? null : { ...at, ts };
+      const [at, ts] = await Promise.all([redis.geoPosition(GEO_KEY, riderId), redis.sortedSetScore(SEEN_KEY, riderId)]);
+      return at === undefined || ts === undefined || ts < staleBefore() ? null : { ...at, ts };
     },
 
     onlineCount: () => redis.sortedSetCount(SEEN_KEY, staleBefore(), '+inf'),

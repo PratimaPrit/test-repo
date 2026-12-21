@@ -71,5 +71,10 @@ describe('schema rules: defaults and enums live in the application, invariants i
       body: { role: 'rider', name: 'Ravi', email: 'ravi@example.com', password: 'correct horse battery', capacity: 11 },
     });
     expect(rider.status).toBe(400);
+
+    const noCapacity = await t.call('POST', '/api/auth/register', {
+      body: { role: 'rider', name: 'Ravi', email: 'ravi@example.com', password: 'correct horse battery' },
+    });
+    expect(noCapacity.status).toBe(400);
   });
 });

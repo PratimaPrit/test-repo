@@ -9,7 +9,7 @@ export async function insertOutbox<T extends OutboxTopic>(
   tx: Transaction,
   topic: T,
   payload: OutboxPayloads[T],
-  delayMs = 0,
+  delayMs: number,
 ): Promise<void> {
   await query.insertOutbox(tx, { topic, payload, delayMs });
   markOutboxWrite(tx);

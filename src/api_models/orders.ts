@@ -46,8 +46,14 @@ export const OrderResponse = Type.Object({
   customer_id: CustomerIdSchema,
   restaurant_id: RestaurantIdSchema,
   rider_id: Nullable(RiderIdSchema),
-  items: Type.Array(
-    Type.Object({ name: Type.Optional(Type.String()), quantity: Type.Integer(), price: Type.Number() }),
+  items: Nullable(
+    Type.Array(
+      Type.Object({
+        name: Type.Optional(Type.String()),
+        quantity: Type.Optional(Type.Integer()),
+        price: Type.Optional(Type.Number()),
+      }),
+    ),
   ),
   payment_status: literalUnion(PAYMENT_STATUSES),
   pickup: PointSchema,

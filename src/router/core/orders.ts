@@ -5,7 +5,7 @@ import { travelSeconds, type Point } from '../../common_utils/geo.js';
 import type { RiderPosition } from '../../storage_impl/redis/rider_locations.js';
 import type { Actor, UserActor } from '../../domain_models/actor.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
-import type { Order, OrderItem } from '../../domain_models/order.js';
+import type { Order } from '../../domain_models/order.js';
 import type { Transaction } from '../../storage_impl/database/store.js';
 import { cancelPendingOffers, hasPendingOffer } from '../../storage_impl/offers.js';
 import { insertOrderEvent } from '../../storage_impl/order_events.js';
@@ -29,7 +29,7 @@ import { generateId, type OrderId, type RiderId, type UserId } from '../../commo
 // prep + pickup dwell + travel + slack: what the customer is promised at checkout
 const PROMISE_BASE_S = 900 + 120 + 300;
 
-const notFound = () => new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
+const notFound = () => new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found', []);
 
 function canonical(value: unknown): string {
   if (Array.isArray(value)) {
@@ -38,18 +38,28 @@ function canonical(value: unknown): string {
     const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1));
     return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
   } else {
-    return JSON.stringify(value) ?? 'null';
+    return JSON.stringify(value);
   }
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-function priced(body: OrderCreateRequest): { items: OrderItem[]; total: number } {
-  const given = body.items ?? [];
-  const items = given.map((item) => ({ name: item.name, quantity: item.quantity ?? 1, price: item.price ?? 0 }));
-  const itemised = given.some((item) => item.price !== undefined);
-  const total = itemised ? items.reduce((sum, item) => sum + item.price * item.quantity, 0) : (body.total ?? 0);
-  return { items, total: round2(total) };
+type ItemRequest = NonNullable<OrderCreateRequest['items']>[number];
+type PricedItem = ItemRequest & { quantity: number; price: number };
+const isPriced = (item: ItemRequest): item is PricedItem => item.quantity !== undefined && item.price !== undefined;
+
+// Nothing is filled in: the total is the item sum when every item carries a quantity and a price, else the body total.
+function orderTotal(body: OrderCreateRequest): number {
+  const items = body.items;
+  if (items !== undefined && items.length > 0 && items.every(isPriced)) {
+    return round2(items.reduce((sum, item) => sum + item.price * item.quantity, 0));
+  } else if (body.total !== undefined) {
+    return round2(body.total);
+  } else {
+    throw new ApiErrorResponse('VALIDATION_ERROR', 'Send a total, or items that each have a quantity and a price', [
+      { path: 'body', message: 'total, or items with quantity and price, is required' },
+    ]);
+  }
 }
 
 export interface CreatedOrder {
@@ -68,17 +78,15 @@ export async function createOrder(
   idempotencyKey: string,
   body: OrderCreateRequest,
 ): Promise<CreatedOrder> {
-  if (body.total === undefined && !body.items?.length) {
-    throw new ApiErrorResponse('VALIDATION_ERROR', 'Provide at least one item or a total', [{ path: 'body', message: 'items or total is required' }]);
-  }
+  const total = orderTotal(body);
+  const items = body.items ?? null;
   const { conn } = state.store;
   const restaurant = await findUser(conn, body.restaurant_id);
   if (restaurant?.role !== 'restaurant' || restaurant.location === null) {
-    throw new ApiErrorResponse('NOT_FOUND', 'Restaurant not found');
+    throw new ApiErrorResponse('NOT_FOUND', 'Restaurant not found', []);
   }
   const pickup = restaurant.location;
   const dropoff = body.dropoff ?? (await storedLocation(state, customer.id));
-  const { items, total } = priced(body);
   const requestHash = createHash('sha256')
     .update(canonical({ restaurant_id: body.restaurant_id, items, total, dropoff: body.dropoff ?? null }))
     .digest('hex');
@@ -99,7 +107,7 @@ export async function createOrder(
     });
     if (order) {
       await insertOrderEvent(tx, { orderId: order.id, type: 'status', to: 'PLACED', actor: customer });
-      await insertOutbox(tx, 'order.event', { type: 'status', order_id: order.id });
+      await insertOutbox(tx, 'order.event', { type: 'status', order_id: order.id }, 0);
     }
     return order;
   });
@@ -109,7 +117,7 @@ export async function createOrder(
     // ON CONFLICT DO NOTHING waited for the concurrent insert to commit, so the winner's row is visible now
     const existing = await findOrderByIdempotencyKey(conn, customer.id, idempotencyKey);
     if (existing?.requestHash !== requestHash) {
-      throw new ApiErrorResponse('IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used with a different request');
+      throw new ApiErrorResponse('IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used with a different request', []);
     }
     return { order: existing, replayed: true };
   }
@@ -180,7 +188,7 @@ export function transition(
     }
     // a repeat is held to the same role rule, so nobody is told a move they may not make succeeded
     if (!performers(order.status, target).includes(party)) {
-      throw new ApiErrorResponse('FORBIDDEN', `A ${party} may not move this order to ${target}`);
+      throw new ApiErrorResponse('FORBIDDEN', `A ${party} may not move this order to ${target}`, []);
     }
     return repeat ? order : applyTransition(tx, order, target, actor, reason);
   });
@@ -207,10 +215,10 @@ export async function applyTransition(
   reason?: string,
 ): Promise<Order> {
   if (target === 'ACCEPTED' && order.paymentStatus !== 'paid') {
-    throw new ApiErrorResponse('PAYMENT_REQUIRED', 'The order can be accepted only after payment succeeds');
+    throw new ApiErrorResponse('PAYMENT_REQUIRED', 'The order can be accepted only after payment succeeds', []);
   }
   if (target === 'PICKED_UP' && order.riderId === null) {
-    throw new ApiErrorResponse('NO_RIDER_ASSIGNED', 'No rider is assigned to this order yet');
+    throw new ApiErrorResponse('NO_RIDER_ASSIGNED', 'No rider is assigned to this order yet', []);
   }
 
   // cancelling an order that was paid for leaves money to give back
@@ -218,7 +226,7 @@ export async function applyTransition(
     target === 'CANCELLED' ? { reason: reason ?? null, by: actor.role, refundDue: order.paymentStatus === 'paid' } : undefined;
   const updated = await setOrderStatus(tx, order.id, target, cancellation);
 
-  if (target === 'READY') await insertOutbox(tx, 'dispatch.requested', { order_id: order.id });
+  if (target === 'READY') await insertOutbox(tx, 'dispatch.requested', { order_id: order.id }, 0);
   if (target === 'CANCELLED') {
     for (const offer of await cancelPendingOffers(tx, order.id)) await releaseSlot(tx, offer.riderId);
   }
@@ -231,13 +239,13 @@ export async function applyTransition(
     from: order.status,
     to: target,
     actor,
-    meta: reason === undefined ? {} : { reason },
+    meta: reason === undefined ? undefined : { reason },
   });
-  await insertOutbox(tx, 'order.event', { type: 'status', order_id: order.id });
+  await insertOutbox(tx, 'order.event', { type: 'status', order_id: order.id }, 0);
   if (freedRider !== null) {
     // the rider's remaining orders now have a shorter route
     for (const otherId of await findOtherActiveOrderIds(tx, freedRider, order.id)) {
-      await insertOutbox(tx, 'order.event', { type: 'route', order_id: otherId });
+      await insertOutbox(tx, 'order.event', { type: 'route', order_id: otherId }, 0);
     }
   }
   return updated;

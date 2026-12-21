@@ -32,7 +32,7 @@ export const webhookServer =
           try {
             request.body = JSON.parse(verified.toString('utf8'));
           } catch {
-            throw new ApiErrorResponse('VALIDATION_ERROR', 'Body is not valid JSON');
+            throw new ApiErrorResponse('VALIDATION_ERROR', 'Body is not valid JSON', []);
           }
         },
         schema: {
@@ -91,7 +91,7 @@ export const mockServer =
           headers: { 'content-type': 'application/json', 'x-signature': signature },
           payload,
         });
-        if (delivery.statusCode >= 300) throw new ApiErrorResponse('INTERNAL_ERROR', 'Mock payment delivery failed');
+        if (delivery.statusCode >= 300) throw new ApiErrorResponse('INTERNAL_ERROR', 'Mock payment delivery failed', []);
         return reply.code(202).send({ event_id: event.id });
       },
     );

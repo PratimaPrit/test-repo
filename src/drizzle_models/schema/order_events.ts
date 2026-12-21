@@ -15,7 +15,7 @@ export const orderEvents = pgTable(
     toStatus: text('to_status').$type<OrderStatus>(),
     actorId: idOf<Role>('actor_id'),
     actorRole: text('actor_role').$type<ActorRole>().notNull(),
-    meta: jsonb('meta').$type<Record<string, unknown>>().notNull(),
+    meta: jsonb('meta').$type<Record<string, unknown>>(),
     createdAt: instant('created_at').notNull(),
   },
   (t) => [index('order_events_order').on(t.orderId, t.id)],

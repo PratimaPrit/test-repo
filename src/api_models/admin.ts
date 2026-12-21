@@ -4,8 +4,8 @@ import { literalUnion, Nullable, OrderIdSchema } from './common.js';
 import { DelayAnalysis } from './support.js';
 
 export const DelayReportRequest = Type.Object({
-  since_hours: Type.Optional(Type.Integer({ minimum: 1, maximum: 720 })),
-  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 1000 })),
+  since_hours: Type.Integer({ minimum: 1, maximum: 720 }),
+  limit: Type.Integer({ minimum: 1, maximum: 1000 }),
 });
 
 export const DelayReportResponse = Type.Object({

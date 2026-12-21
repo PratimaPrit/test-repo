@@ -50,7 +50,8 @@ export function makeQueue(connection: RedisClient): DispatchQueue {
       await queue.add('offer-expire', { offerId, orderId }, { jobId: `expire-${offerId}`, delay: delayMs });
     },
     async counts() {
-      const { waiting = 0, active = 0, delayed = 0 } = await queue.getJobCounts('waiting', 'active', 'delayed');
+      // BullMQ answers with every state it was asked for
+      const { waiting, active, delayed } = await queue.getJobCounts('waiting', 'active', 'delayed');
       return { waiting, active, delayed };
     },
     close: () => queue.close(),

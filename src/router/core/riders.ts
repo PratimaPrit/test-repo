@@ -22,7 +22,7 @@ export async function getRiderState(state: RiderDeps, riderId: RiderId): Promise
     countPendingOffersOfRider(state.store.conn, riderId),
     state.locations.position(riderId),
   ]);
-  if (!rider) throw new ApiErrorResponse('NOT_FOUND', 'Rider not found');
+  if (!rider) throw new ApiErrorResponse('NOT_FOUND', 'Rider not found', []);
   return { rider, pendingOffers, position };
 }
 

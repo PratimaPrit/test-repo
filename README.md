@@ -77,7 +77,7 @@ npm run dev              # starts the server on http://localhost:8080
 - `npm run dev` loads `.env`, applies the database migrations and starts the API and the background worker in one process, with reload on change.
 - To use the demo page and the simulator, also set `EVAL_HOOKS_ENABLED=true` and `MOCK_PAYMENTS_ENABLED=true` in `.env`.
 - If port 8080 is taken, change `PORT` in `.env`.
-- The server has no built-in defaults: `.env.example` lists every setting, and a missing one stops it at boot.
+- Nothing has a built-in default: `.env.example` lists every setting and a missing one stops the server at boot; every simulator flag must be passed.
 
 More in [Development](docs/development.md) and [Configuration](docs/configuration.md).
 
@@ -94,7 +94,9 @@ More in [Development](docs/development.md) and [Configuration](docs/configuratio
 ### Put it under load
 
 ```sh
-npm run simulate -- --orders 300 --riders 100 --duration 120
+npm run simulate -- --base http://localhost:8080 --secret "$WEBHOOK_SECRET" \
+  --orders 300 --riders 100 --restaurants 10 --customers 50 --duration 120 \
+  --lat 12.9716 --lng 77.5946 --accept-rate 0.9 --min-delivered 0.9
 ```
 
 The simulator creates the actors, places and pays for the orders, and plays every rider. It prints one `PASS` or `FAIL` line per check and exits non-zero unless every order was paid, assigned and delivered with no order given to two riders. See [Testing](docs/testing.md#simulator).

@@ -8,15 +8,13 @@ import { findUser, findUserByEmail, insertUser, upsertAdmin } from '../../storag
 import type { AppState } from '../routes/app.js';
 import { DUMMY_HASH, hashPassword, verifyPassword } from '../utils/password.js';
 
-const DEFAULT_RIDER_CAPACITY = 2;
-
 type UserState = Pick<AppState, 'store'>;
 
 export async function signUp(state: UserState, request: SignUpRequest): Promise<User> {
   const passwordHash = await hashPassword(request.password);
   const { lat, lng } = request.role === 'rider' ? { lat: undefined, lng: undefined } : request;
   const rider =
-    request.role === 'rider' ? { id: generateId('rider'), capacity: request.capacity ?? DEFAULT_RIDER_CAPACITY } : undefined;
+    request.role === 'rider' ? { id: generateId('rider'), capacity: request.capacity } : undefined;
   return state.store.transaction(async (tx) => {
     const user = await insertUser(tx, {
       id: rider?.id ?? generateId(request.role),
@@ -27,7 +25,7 @@ export async function signUp(state: UserState, request: SignUpRequest): Promise<
       location: lat === undefined || lng === undefined ? null : { lat, lng },
       isEval: false,
     });
-    if (!user) throw new ApiErrorResponse('EMAIL_TAKEN', 'An account with this email already exists');
+    if (!user) throw new ApiErrorResponse('EMAIL_TAKEN', 'An account with this email already exists', []);
     if (rider) await insertRiders(tx, [rider]);
     return user;
   });
@@ -37,13 +35,13 @@ export async function signIn(state: UserState, email: string, password: string):
   const user = await findUserByEmail(state.store.conn, email.toLowerCase());
   // an unknown email still costs one scrypt, so response time does not reveal which emails exist
   const matches = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
-  if (!user || !matches) throw new ApiErrorResponse('INVALID_CREDENTIALS', 'Email or password is incorrect');
+  if (!user || !matches) throw new ApiErrorResponse('INVALID_CREDENTIALS', 'Email or password is incorrect', []);
   return user;
 }
 
 export async function getUser(state: UserState, id: UserId): Promise<User> {
   const user = await findUser(state.store.conn, id);
-  if (!user) throw new ApiErrorResponse('UNAUTHENTICATED', 'This account no longer exists');
+  if (!user) throw new ApiErrorResponse('UNAUTHENTICATED', 'This account no longer exists', []);
   return user;
 }
 

@@ -336,7 +336,7 @@ outbox relay's 200-row batch per drain.
 
 - Grader behaviours the brief leaves unspecified (validation errors 400, replayed create 201, duplicate webhook 200, signature failures 401, eval actors 200, foreign order 404, mandatory `Idempotency-Key`). Each is a one-line change.
 - Whether the webhook `amount` should be compared with `orders.total`. The brief only says to accept after payment succeeds and leaves the amount unit unspecified, so the amount is stored only.
-- `claude-sonnet-5-5` is the default `ANTHROPIC_MODEL`; if the key cannot use it, set another model id.
+- `claude-sonnet-5-5` is the `ANTHROPIC_MODEL` in `.env.example`; if the key cannot use it, set another model id.
 - Straight-line ETA at a fixed speed is a placeholder for a routing service.
 - Enum membership has no database CHECK. If defence in depth is wanted, one migration adds it with no application change.
 - Deferred by the coverage sweep: media (none), search (none), unique ids (prefixed random ids from the application, about 119 bits; identity columns only where order matters), logs (structured pino to stdout with request ids, no shipping pipeline), SLOs (not defined; `/api/admin/stats` exposes dispatch latency p50/p95, queue depth and outbox backlog as the inputs).

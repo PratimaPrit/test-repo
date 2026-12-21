@@ -27,7 +27,7 @@ export async function handleEvent(state: Pick<AppState, 'store' | 'conf'>, event
   });
   // A repeated event id never has a second effect. Whether the sender is told "already done" or refused is configuration.
   if (outcome === 'duplicate' && state.conf.WEBHOOK_DUPLICATE_STATUS === 409) {
-    throw new ApiErrorResponse('DUPLICATE_EVENT', 'This event id was already processed');
+    throw new ApiErrorResponse('DUPLICATE_EVENT', 'This event id was already processed', []);
   }
   return outcome;
 }
@@ -36,7 +36,7 @@ async function recordSuccess(tx: Transaction, event: IncomingWebhookEvent): Prom
   const orderId = event.data.order_id;
   const order = await lockOrder(tx, orderId);
   // throwing rolls back the event row too, so the provider's retry is processed once the order exists
-  if (!order) throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
+  if (!order) throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found', []);
   const meta = { event_id: event.id, amount: event.data.amount };
 
   if (order.status === 'CANCELLED') {
@@ -55,7 +55,7 @@ async function recordSuccess(tx: Transaction, event: IncomingWebhookEvent): Prom
 export async function mockSuccessEvent(state: Pick<AppState, 'store'>, orderId: OrderId, actor: UserActor): Promise<IncomingWebhookEvent> {
   const order = await findOrder(state.store.conn, orderId);
   if (!order || (actor.role !== 'admin' && order.customerId !== actor.id)) {
-    throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
+    throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found', []);
   }
   return { id: generateId('evt'), type: 'payment.succeeded', data: { order_id: order.id, amount: order.total } };
 }

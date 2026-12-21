@@ -21,6 +21,6 @@ export function orderEventToStorageNew(event: OrderEventNew): storage.OrderEvent
     toStatus: event.to ?? null,
     actorId: event.actor.id,
     actorRole: event.actor.role,
-    meta: event.meta ?? {},
+    meta: event.meta ?? null,
   };
 }

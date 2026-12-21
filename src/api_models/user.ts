@@ -15,7 +15,7 @@ export const SignUpRequest = Type.Union([
   Type.Object({
     role: Type.Literal('rider'),
     ...Account,
-    capacity: Type.Optional(Type.Integer({ minimum: 1, maximum: 10 })),
+    capacity: Type.Integer({ minimum: 1, maximum: 10 }),
   }),
 ]);
 export type SignUpRequest = Static<typeof SignUpRequest>;

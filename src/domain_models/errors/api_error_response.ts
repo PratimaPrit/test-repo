@@ -9,7 +9,7 @@ export class ApiErrorResponse<C extends ErrorCode = ErrorCode> extends Error {
   constructor(
     readonly code: C,
     message: string,
-    readonly details: readonly unknown[] = [],
+    readonly details: readonly unknown[],
   ) {
     super(message);
     this.name = 'ApiErrorResponse';

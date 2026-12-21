@@ -35,7 +35,7 @@ export const orders = pgTable(
     riderId: idOf<'rider'>('rider_id').references(() => users.id),
     status: text('status').$type<OrderStatus>().notNull(),
     paymentStatus: text('payment_status').$type<PaymentStatus>().notNull(),
-    items: jsonb('items').$type<OrderItem[]>().notNull(),
+    items: jsonb('items').$type<OrderItem[]>(),
     total: money('total').notNull(),
     pickupLat: doublePrecision('pickup_lat').notNull(),
     pickupLng: doublePrecision('pickup_lng').notNull(),

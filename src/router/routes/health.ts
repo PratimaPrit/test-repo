@@ -28,7 +28,7 @@ export const server =
       { ...probe, schema: { tags, operationId: 'HealthReady' satisfies Flow, security: [], summary: 'Postgres and Redis are reachable', response: withErrors({ 200: HealthResponse }, ['SERVICE_UNAVAILABLE']) } },
       async () => {
         await Promise.race([Promise.all([state.store.ping(), state.redis.ping()]), timeout(READY_TIMEOUT_MS)]).catch(() => {
-          throw new ApiErrorResponse('SERVICE_UNAVAILABLE', 'A dependency is unavailable');
+          throw new ApiErrorResponse('SERVICE_UNAVAILABLE', 'A dependency is unavailable', []);
         });
         return { status: 'ok' as const };
       },
