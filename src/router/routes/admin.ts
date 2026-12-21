@@ -1,6 +1,6 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { DelayReportRequest, DelayReportResponse, StatsResponse } from '../../api_models/admin.js';
-import { BEARER, withErrors } from '../../api_models/common.js';
+import { AUTH_ERRORS, BEARER, withErrors } from '../../api_models/common.js';
 import { delayReport, stats } from '../core/admin.js';
 import { serverWrap } from '../services/api.js';
 import { JWTAuth } from '../services/authentication.js';
@@ -14,7 +14,16 @@ export const server =
 
     app.get(
       '/api/admin/delays',
-      { schema: { tags, summary: 'Late or delayed orders with classified reasons', security: BEARER, querystring: DelayReportRequest, response: withErrors({ 200: DelayReportResponse }) } },
+      {
+        preParsing: operationsRead.guard(state),
+        schema: {
+          tags,
+          summary: 'Late or delayed orders with classified reasons',
+          security: BEARER,
+          querystring: DelayReportRequest,
+          response: withErrors({ 200: DelayReportResponse }, [...AUTH_ERRORS, 'VALIDATION_ERROR']),
+        },
+      },
       (request) =>
         serverWrap(
           'DelayReport',
@@ -27,7 +36,10 @@ export const server =
 
     app.get(
       '/api/admin/stats',
-      { schema: { tags, summary: 'Operational counters', security: BEARER, response: withErrors({ 200: StatsResponse }) } },
+      {
+        preParsing: operationsRead.guard(state),
+        schema: { tags, summary: 'Operational counters', security: BEARER, response: withErrors({ 200: StatsResponse }, AUTH_ERRORS) },
+      },
       (request) => serverWrap('OperationsStats', state, request, (state) => stats(state), operationsRead),
     );
   };

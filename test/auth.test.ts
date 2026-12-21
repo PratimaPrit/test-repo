@@ -27,6 +27,26 @@ describe('authentication and authorization', () => {
     expect(res.body.error.code).toBe('UNAUTHENTICATED');
   });
 
+  it('answers 401, not a validation error, when the body is also invalid', async () => {
+    const id = a.riders[0].id;
+    const attempts = await Promise.all([
+      t.call<ErrorReply>('POST', '/api/orders', { body: {} }),
+      t.call<ErrorReply>('POST', '/api/orders', { headers: { 'content-type': 'application/json' } }),
+      t.call<ErrorReply>('POST', `/api/orders/${id}/status`, { body: { status: 'x' } }),
+      t.call<ErrorReply>('POST', `/api/riders/${id}/location`, { body: { lat: 'north' } }),
+      t.call<ErrorReply>('POST', '/api/support/ask', { body: {} }),
+      t.call<ErrorReply>('GET', '/api/orders/not-a-uuid'),
+    ]);
+    expect(attempts.map((res) => [res.status, res.body.error.code])).toEqual(Array(6).fill([401, 'UNAUTHENTICATED']));
+  });
+
+  it('answers 404 for a well-formed id of any UUID version that matches nothing', async () => {
+    const { token } = a.customers[0];
+    const ids = ['018f4c3a-7b2e-7c11-9a55-3f2b1c0d9e77', '00000000-0000-0000-0000-000000000000'];
+    const replies = await Promise.all(ids.map((id) => t.call<ErrorReply>('GET', `/api/orders/${id}`, { token })));
+    expect(replies.map((res) => [res.status, res.body.error.code])).toEqual(Array(2).fill([404, 'ORDER_NOT_FOUND']));
+  });
+
   it('rejects a token signed with another secret', async () => {
     const token = forge('HS256', 'a-completely-different-secret-0123456789', a.customers[0].id);
     expect((await t.call('GET', '/api/auth/me', { token })).status).toBe(401);

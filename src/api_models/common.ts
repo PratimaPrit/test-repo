@@ -1,7 +1,8 @@
 import { Type, type TSchema, type TSchemaOptions } from 'typebox';
-import { ErrorResponse } from './errors.js';
+import { ERROR_STATUS, ErrorResponse, type ErrorCode } from './errors.js';
 
-const UUID_PATTERN = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-5][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}$';
+// Any 8-4-4-4-12 hex id: the version nibble is not checked, so v7 and nil UUIDs reach the lookup and get a 404.
+const UUID_PATTERN = '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$';
 
 export const Uuid = Type.String({ pattern: UUID_PATTERN });
 export const PointSchema = Type.Object({
@@ -19,4 +20,16 @@ export function literalUnion<V extends string[]>(values: readonly [...V], option
   return Type.Enum(values, options);
 }
 
-export const withErrors = <R extends Record<number, TSchema>>(success: R) => ({ ...success, default: ErrorResponse });
+// What every bearer-authenticated route can answer besides its own errors.
+export const AUTH_ERRORS = ['UNAUTHENTICATED', 'FORBIDDEN', 'RATE_LIMITED'] as const satisfies readonly ErrorCode[];
+
+// Response map for a route: its success bodies plus one documented response per status its error codes map to.
+export function withErrors<R extends Record<number, TSchema>>(success: R, codes: readonly ErrorCode[] = []) {
+  const documented: Record<number, TSchema> = {};
+  for (const [status, group] of Map.groupBy(codes, (code) => ERROR_STATUS[code])) {
+    documented[status] = { ...ErrorResponse, description: `Error envelope with code ${group.join(' or ')}` };
+  }
+  const fallback = { ...ErrorResponse, description: 'Any other failure, in the same error envelope' };
+  // typed as the success map only: handlers return success bodies, errors are thrown and shaped by the error handler
+  return { ...success, ...documented, default: fallback } as R & { default: typeof ErrorResponse };
+}

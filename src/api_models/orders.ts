@@ -17,7 +17,9 @@ export const OrderCreateRequest = Type.Object({
 export type OrderCreateRequest = Static<typeof OrderCreateRequest>;
 
 export const IdempotencyHeaders = Type.Object({
-  'idempotency-key': Type.Optional(Type.String({ minLength: 1, maxLength: 255 })),
+  'idempotency-key': Type.Optional(
+    Type.String({ minLength: 1, maxLength: 255, description: 'Optional. Makes the create safe to retry; omit it and each request is a new order.' }),
+  ),
 });
 
 export const OrderStatusUpdateRequest = Type.Object({

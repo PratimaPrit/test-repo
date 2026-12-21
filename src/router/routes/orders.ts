@@ -1,8 +1,7 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import type { FastifyRequest } from 'fastify';
-import { BEARER, IdParams, withErrors } from '../../api_models/common.js';
+import { AUTH_ERRORS, BEARER, IdParams, withErrors } from '../../api_models/common.js';
 import { IdempotencyHeaders, OrderCreateRequest, OrderResponse, OrderStatusUpdateRequest } from '../../api_models/orders.js';
-import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
 import { createOrder, getOrderFor, transition, viewOf } from '../core/orders.js';
 import { serverWrap } from '../services/api.js';
 import { JWTAuth } from '../services/authentication.js';
@@ -41,14 +40,18 @@ export const server =
     app.post(
       '/api/orders',
       {
+        preParsing: orderWrite.guard(state),
         preValidation: acceptAliases,
         schema: {
           tags,
           summary: 'Place an order (idempotent on the Idempotency-Key header)',
+          description:
+            'With an `Idempotency-Key`, a repeat of the same request returns the original order (201, header ' +
+            '`Idempotent-Replayed: true`) and the same key with a different body is 422. Without the header every request creates a new order.',
           security: BEARER,
           headers: IdempotencyHeaders,
           body: OrderCreateRequest,
-          response: withErrors({ 201: OrderResponse }),
+          response: withErrors({ 201: OrderResponse }, [...AUTH_ERRORS, 'VALIDATION_ERROR', 'NOT_FOUND', 'IDEMPOTENCY_KEY_REUSED']),
         },
       },
       async (request, reply) => {
@@ -56,11 +59,7 @@ export const server =
           'OrdersCreate',
           state,
           request,
-          (state, customer) => {
-            const key = request.headers['idempotency-key'];
-            if (key === undefined) throw new ApiErrorResponse('IDEMPOTENCY_KEY_REQUIRED', 'The Idempotency-Key header is required');
-            return createOrder(state, customer, key, request.body);
-          },
+          (state, customer) => createOrder(state, customer, request.headers['idempotency-key'], request.body),
           orderWrite,
         );
         if (replayed) reply.header('idempotent-replayed', 'true');
@@ -70,7 +69,16 @@ export const server =
 
     app.get(
       '/api/orders/:id',
-      { schema: { tags, summary: 'Read an order with its live ETA', security: BEARER, params: IdParams, response: withErrors({ 200: OrderResponse }) } },
+      {
+        preParsing: orderRead.guard(state),
+        schema: {
+          tags,
+          summary: 'Read an order with its live ETA',
+          security: BEARER,
+          params: IdParams,
+          response: withErrors({ 200: OrderResponse }, [...AUTH_ERRORS, 'VALIDATION_ERROR', 'ORDER_NOT_FOUND']),
+        },
+      },
       (request) =>
         serverWrap(
           'OrdersRetrieve',
@@ -84,6 +92,7 @@ export const server =
     app.post(
       '/api/orders/:id/status',
       {
+        preParsing: orderStatusWrite.guard(state),
         preValidation: upperCaseStatus,
         schema: {
           tags,
@@ -91,7 +100,14 @@ export const server =
           security: BEARER,
           params: IdParams,
           body: OrderStatusUpdateRequest,
-          response: withErrors({ 200: OrderResponse }),
+          response: withErrors({ 200: OrderResponse }, [
+            ...AUTH_ERRORS,
+            'VALIDATION_ERROR',
+            'PAYMENT_REQUIRED',
+            'ORDER_NOT_FOUND',
+            'ILLEGAL_TRANSITION',
+            'NO_RIDER_ASSIGNED',
+          ]),
         },
       },
       (request) =>

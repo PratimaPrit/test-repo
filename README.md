@@ -172,7 +172,8 @@ value counts as unset.
 - Unknown body fields are ignored. Closed value sets (`role`, `status`) are validated at this boundary.
 - Auth: `Authorization: Bearer <token>` header only. Tokens are never accepted from a query string. Tokens are HS256 JWTs valid for 24 h with claims `{sub, role, iss: "tomato-live", aud: "tomato-api"}`.
 - Roles: `customer`, `restaurant`, `rider`, `admin`. An admin is created only from `ADMIN_EMAIL`/`ADMIN_PASSWORD` at boot.
-- Authentication runs inside the handler, after schema validation, so an unauthenticated request with an invalid body is answered 400, not 401. The webhook is the exception: its signature is verified before the body is parsed.
+- Authentication runs before the body is parsed or validated, so a request without valid credentials is always answered 401, whatever its body. The rate limiter runs first, so rejected requests still count against the caller's budget. The webhook verifies its signature on the raw bytes before parsing.
+- Ids are any 8-4-4-4-12 hex UUID (the version is not checked); a well-formed id that matches nothing is 404, not 400.
 - An inbound `x-request-id` matching `^[\w-]{1,64}$` is reused, otherwise one is generated; it is echoed in the response header and in every error.
 - Ids are UUIDs. Timestamps are ISO 8601 UTC. `total` is a JSON number.
 
@@ -189,7 +190,7 @@ Every non-2xx response has this shape and no other:
 
 | Status | Codes |
 |---|---|
-| 400 | `VALIDATION_ERROR`, `IDEMPOTENCY_KEY_REQUIRED` |
+| 400 | `VALIDATION_ERROR` |
 | 401 | `UNAUTHENTICATED`, `INVALID_CREDENTIALS`, `INVALID_SIGNATURE`, `SIGNATURE_EXPIRED` |
 | 402 | `PAYMENT_REQUIRED` |
 | 403 | `FORBIDDEN` |
@@ -282,7 +283,7 @@ Order object (returned by every order route):
 `status`: `PLACED`, `ACCEPTED`, `READY`, `PICKED_UP`, `DELIVERED`, `CANCELLED`.
 `payment_status`: `pending`, `paid`, `failed`.
 
-`POST /api/orders` (customer). Header `Idempotency-Key` (1..255 chars) is required.
+`POST /api/orders` (customer). Header `Idempotency-Key` (1..255 chars) is optional: with it the create is safe to retry, without it every request creates a new order.
 
 ```json
 {"restaurant_id": "…", "items": [{"name": "Masala dosa", "quantity": 2, "price": 125}],
@@ -295,7 +296,7 @@ Order object (returned by every order route):
 - Accepted aliases: `restaurantId` → `restaurant_id`, item `qty` → `quantity`, `delivery_location` → `dropoff`.
 - 201 order with `status: "PLACED"`.
 - Replay with the same key and the same body → 201 with the existing order and header `Idempotent-Replayed: true`. Same key, different body → 422 `IDEMPOTENCY_KEY_REUSED`.
-- Errors: 400 `IDEMPOTENCY_KEY_REQUIRED` (header missing), 400 `VALIDATION_ERROR`, 403 `FORBIDDEN` (caller is not a customer), 404 `NOT_FOUND` (restaurant missing, not a restaurant, or without a location), 422 `IDEMPOTENCY_KEY_REUSED`.
+- Errors: 400 `VALIDATION_ERROR`, 401 `UNAUTHENTICATED`, 403 `FORBIDDEN` (caller is not a customer), 404 `NOT_FOUND` (restaurant missing, not a restaurant, or without a location), 422 `IDEMPOTENCY_KEY_REUSED`.
 
 `GET /api/orders/:id` → 200 order, with `eta_seconds`/`eta_at` computed at read
 time. Errors: 403 `FORBIDDEN`, 404 `ORDER_NOT_FOUND`.
@@ -517,7 +518,7 @@ token), 404 `ORDER_NOT_FOUND`.
 ### Rate limiting
 
 When `RATE_LIMIT_ENABLED`: `RATE_LIMIT_MAX` (1200) requests per minute per
-principal (a hash of the `Authorization` header, else the client IP). Overrides:
+principal (the user id of a valid token, else the client IP, so made-up tokens share one budget). Overrides:
 register and login 10/min per IP, `/api/support/ask` 10/min, `/api/eval/actors`
 30/min; the webhook, `/livez` and `/readyz` are exempt. Over the limit → 429
 `RATE_LIMITED` in the standard envelope with `x-ratelimit-*` and `retry-after`
@@ -551,7 +552,7 @@ npm run typecheck
 npm test
 ```
 
-12 files, 65 tests. They are integration tests: vitest runs them one file at a
+12 files, 68 tests. They are integration tests: vitest runs them one file at a
 time against the real Postgres and Redis started by `npm run infra`, with no
 mocks of either. `test/helpers.ts` builds the app with short timers
 (`OFFER_TTL_MS=400`, `RIDER_OFFLINE_AFTER_MS=600`, `DISPATCH_SWEEP_MS=100`),
@@ -561,16 +562,16 @@ uses a real socket.
 
 | File | Covers |
 |---|---|
-| `test/auth.test.ts` | Missing, foreign-secret, `alg: none` and query-string tokens are 401; the role permission matrix (a role without the route's permission is 403); cross-customer and cross-rider access is refused; no admin self-registration; register, login, duplicate email. |
+| `test/auth.test.ts` | Missing, foreign-secret, `alg: none` and query-string tokens are 401, also when the body is invalid; a v7 or nil UUID that matches nothing is 404; the role permission matrix (a role without the route's permission is 403); cross-customer and cross-rider access is refused; no admin self-registration; register, login, duplicate email. |
 | `test/state-machine.test.ts` | Full legal path to `DELIVERED`; illegal jumps are 409; unpaid accept is 402; customer cancel only before `READY`; repeat of the current status is a no-op; cancel frees the rider. |
-| `test/idempotency.test.ts` | 20 parallel creates with one key give one order; same key with another body is 422; missing header is 400; alias field names and numeric `total`. |
+| `test/idempotency.test.ts` | 20 parallel creates with one key give one order; same key with another body is 422; no header creates a new order each time; alias field names and numeric `total`. |
 | `test/payments.test.ts` | Valid signature accepts and pays the order; flipped digit, altered body, old timestamp and missing header are 401; a repeated event id is processed once; unknown order is 404 and does not consume the id; malformed signed event is 400. |
 | `test/location.test.ts` | `nearby` returns riders nearest first; a ping marks the rider online; out-of-range coordinates are 400; a silent rider goes offline and gets no offer. |
 | `test/dispatch-race.test.ts` | 25 racing dispatches give one pending offer; 10 parallel accepts assign once; accept after expiry is 409 and releases the slot; nearest idle rider first; batching; expiry re-offers to another rider; 10 riders and 30 orders never double-assign or exceed capacity. |
 | `test/tracking.test.ts` | Stream order `snapshot`, `status`, `assignment`, falling `location` ETAs, end on `DELIVERED`; non-party is 403; per-user stream cap. |
 | `test/support.test.ts` | Rules path: real status in the answer; slow kitchen classified as `RESTAURANT_PREP_SLOW`; another customer's order is 404; no-orders case; question length cap; `validateAnswer` guard. |
 | `test/support-llm.test.ts` | LLM path against a stub Messages API: grounded answer returns `source: "llm"`; a wrong status is discarded; the model cannot read another customer's order; three API failures open the breaker. |
-| `test/rate-limit.test.ts` | 429 in the standard envelope over budget; one budget per principal; health probes exempt. |
+| `test/rate-limit.test.ts` | 429 in the standard envelope over budget; one budget per user; made-up tokens share the address budget; health probes exempt. |
 | `test/eval.test.ts` | Exact response shape and usable tokens; `X-Eval-Token` enforced when configured; route absent when the flag is off. |
 | `test/schema.test.ts` | No column defaults; a forgotten column is a NOT NULL violation; no native enum types; exactly two CHECK constraints; partial-index predicates name only known enum values; capacity CHECK holds below the application; enum values and ranges rejected at the HTTP boundary. |
 
@@ -630,7 +631,7 @@ Behaviours the brief does not specify, chosen as follows. Each is a one-line cha
 - Signature failures are **401**.
 - `/api/eval/actors` returns **200**.
 - Reading another party's order is **403**.
-- `Idempotency-Key` is mandatory on `POST /api/orders`.
+- `Idempotency-Key` is optional on `POST /api/orders`; a request without it is accepted and not deduplicated.
 - A successful payment webhook moves `PLACED → ACCEPTED` automatically, and a later restaurant `ACCEPTED` call is a 200 no-op. This satisfies both readings of "only accept the order after payment succeeds".
 - Only location pings keep a rider online. Eval-created riders start online at a random point near `near` for 60 s.
 - The webhook `amount` is stored, not compared with `total` (its unit is unspecified).

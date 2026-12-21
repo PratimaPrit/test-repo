@@ -1,5 +1,5 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
-import { BEARER, withErrors } from '../../api_models/common.js';
+import { AUTH_ERRORS, BEARER, withErrors } from '../../api_models/common.js';
 import { SupportAskRequest, SupportAskResponse } from '../../api_models/support.js';
 import { ask } from '../core/support.js';
 import { serverWrap } from '../services/api.js';
@@ -14,13 +14,14 @@ export const server =
     app.post(
       '/api/support/ask',
       {
+        preParsing: supportWrite.guard(state),
         config: { rateLimit: { max: 10 } },
         schema: {
           tags: ['support'],
           summary: 'Ask where an order is or why it is late',
           security: BEARER,
           body: SupportAskRequest,
-          response: withErrors({ 200: SupportAskResponse }),
+          response: withErrors({ 200: SupportAskResponse }, [...AUTH_ERRORS, 'VALIDATION_ERROR', 'ORDER_NOT_FOUND']),
         },
       },
       (request) =>

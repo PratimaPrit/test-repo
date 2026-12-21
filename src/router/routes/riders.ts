@@ -1,5 +1,5 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
-import { BEARER, IdParams, PointSchema, withErrors } from '../../api_models/common.js';
+import { AUTH_ERRORS, BEARER, IdParams, PointSchema, withErrors } from '../../api_models/common.js';
 import {
   OfferAcceptResponse,
   OfferListResponse,
@@ -23,18 +23,20 @@ export const server =
     const tags = ['riders'];
     const riderRead = new JWTAuthRiderFromRoute('RiderRead');
     const riderWrite = new JWTAuthRiderFromRoute('RiderWrite');
+    const readErrors = [...AUTH_ERRORS, 'VALIDATION_ERROR'] as const;
 
     // Hot path: token check, rate-limit check and one Redis pipeline. No SQL.
     app.post(
       '/api/riders/:id/location',
       {
+        preParsing: riderWrite.guard(state),
         schema: {
           tags,
           summary: 'Report the rider position (also the liveness signal)',
           security: BEARER,
           params: IdParams,
           body: PointSchema,
-          response: withErrors({ 200: RiderLocationResponse }),
+          response: withErrors({ 200: RiderLocationResponse }, [...readErrors, 'SERVICE_UNAVAILABLE']),
         },
       },
       (request) =>
@@ -52,14 +54,32 @@ export const server =
 
     app.get(
       '/api/riders/:id',
-      { schema: { tags, summary: 'Rider capacity, load and presence', security: BEARER, params: IdParams, response: withErrors({ 200: RiderResponse }) } },
+      {
+        preParsing: riderRead.guard(state),
+        schema: {
+          tags,
+          summary: 'Rider capacity, load and presence',
+          security: BEARER,
+          params: IdParams,
+          response: withErrors({ 200: RiderResponse }, [...readErrors, 'NOT_FOUND']),
+        },
+      },
       (request) =>
         serverWrap('RiderRetrieve', state, request, async (state) => riderResponse(await getRiderState(state, request.params.id)), riderRead),
     );
 
     app.get(
       '/api/riders/:id/route',
-      { schema: { tags, summary: 'Ordered stops for the rider’s active orders', security: BEARER, params: IdParams, response: withErrors({ 200: RiderRouteResponse }) } },
+      {
+        preParsing: riderRead.guard(state),
+        schema: {
+          tags,
+          summary: 'Ordered stops for the rider’s active orders',
+          security: BEARER,
+          params: IdParams,
+          response: withErrors({ 200: RiderRouteResponse }, readErrors),
+        },
+      },
       (request) =>
         serverWrap(
           'RiderRouteRetrieve',
@@ -72,7 +92,16 @@ export const server =
 
     app.get(
       '/api/riders/:id/offers',
-      { schema: { tags, summary: 'Offers currently awaiting this rider', security: BEARER, params: IdParams, response: withErrors({ 200: OfferListResponse }) } },
+      {
+        preParsing: riderRead.guard(state),
+        schema: {
+          tags,
+          summary: 'Offers currently awaiting this rider',
+          security: BEARER,
+          params: IdParams,
+          response: withErrors({ 200: OfferListResponse }, readErrors),
+        },
+      },
       (request) =>
         serverWrap(
           'RiderOffersList',
@@ -85,7 +114,16 @@ export const server =
 
     app.post(
       '/api/riders/:id/offers/:offerId/accept',
-      { schema: { tags, summary: 'Accept an offer (idempotent)', security: BEARER, params: OfferParams, response: withErrors({ 200: OfferAcceptResponse }) } },
+      {
+        preParsing: riderWrite.guard(state),
+        schema: {
+          tags,
+          summary: 'Accept an offer (idempotent)',
+          security: BEARER,
+          params: OfferParams,
+          response: withErrors({ 200: OfferAcceptResponse }, [...readErrors, 'OFFER_NOT_FOUND', 'OFFER_NOT_AVAILABLE']),
+        },
+      },
       (request) =>
         serverWrap(
           'RiderOfferAccept',

@@ -19,12 +19,13 @@ export const server =
     app.post(
       '/api/eval/actors',
       {
+        preParsing: evalHook.guard(state),
         config: { rateLimit: { max: 30 } },
         schema: {
           tags: ['eval'],
           summary: 'Test hook: create actors and return their tokens',
           body: EvalActorsRequest,
-          response: withErrors({ 200: EvalActorsResponse }),
+          response: withErrors({ 200: EvalActorsResponse }, ['VALIDATION_ERROR', 'UNAUTHENTICATED', 'RATE_LIMITED']),
         },
       },
       (request) =>

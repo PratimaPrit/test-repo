@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import cors from '@fastify/cors';
 import helmet from '@fastify/helmet';
@@ -21,15 +21,10 @@ import * as support from './routes/support.js';
 import * as tracking from './routes/tracking.js';
 import * as user from './routes/user.js';
 import { registerErrorHandlers } from './services/api.js';
+import { parseJwtPayload } from './services/authentication.js';
 
 const PUBLIC_DIR = fileURLToPath(new URL('../../public', import.meta.url));
 const REQUEST_ID = /^[\w-]{1,64}$/;
-
-// One bucket per token, or per client address when the caller is anonymous.
-const principalKey = (request: FastifyRequest) => {
-  const { authorization } = request.headers;
-  return authorization ? createHash('sha256').update(authorization).digest('hex').slice(0, 32) : request.ip;
-};
 
 export async function mkApp(state: AppState): Promise<FastifyInstance> {
   const { conf } = state;
@@ -47,6 +42,16 @@ export async function mkApp(state: AppState): Promise<FastifyInstance> {
     reply.header('x-request-id', request.id);
   });
   registerErrorHandlers(app);
+
+  // One bucket per authenticated user. Anything else shares its client address's bucket, so sending a
+  // different made-up token on every request does not buy a fresh budget.
+  const principalKey = (request: FastifyRequest) => {
+    try {
+      return `user:${parseJwtPayload(request, state).sub}`;
+    } catch {
+      return request.ip;
+    }
+  };
 
   await app.register(helmet, {
     contentSecurityPolicy: {

@@ -30,6 +30,8 @@ describe('eval hook', () => {
 
   it('requires X-Eval-Token when one is configured', async () => {
     t = await startTestApp({ EVAL_HOOK_TOKEN: 'grader-token' }, { workers: false });
+    const invalid = await t.call('POST', '/api/eval/actors', { body: { customers: -1 } });
+    expect(invalid.status).toBe(401);
     const without = await t.call('POST', '/api/eval/actors', { body: { customers: 1 } });
     const withToken = await t.call('POST', '/api/eval/actors', { body: { customers: 1 }, headers: { 'x-eval-token': 'grader-token' } });
     expect([without.status, withToken.status]).toEqual([401, 200]);

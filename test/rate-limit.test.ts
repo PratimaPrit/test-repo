@@ -22,6 +22,16 @@ describe('rate limiting', () => {
     expect(limited.headers['x-ratelimit-remaining']).toBe('0');
   });
 
+  it('does not give a fresh budget to each made-up token', async () => {
+    const statuses = [];
+    for (let i = 0; i < 6; i++) {
+      const res = await t.call('GET', '/api/surge?lat=12.97&lng=77.59', { token: `aaaa.bbbb.cccc${i}` });
+      statuses.push(res.status);
+    }
+    // invalid tokens share the caller's address bucket: five rejections, then the limiter
+    expect(statuses).toEqual([401, 401, 401, 401, 401, 429]);
+  });
+
   it('budgets each principal separately and exempts health probes', async () => {
     const other = await t.call('GET', '/api/surge?lat=12.97&lng=77.59', { token: t.token('customer') });
     expect(other.status).toBe(200);

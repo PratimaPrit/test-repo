@@ -1,6 +1,6 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
-import { BEARER, IdParams } from '../../api_models/common.js';
-import type { TrackingEvent } from '../../api_models/tracking.js';
+import { AUTH_ERRORS, BEARER, IdParams, withErrors } from '../../api_models/common.js';
+import { TrackingEvent } from '../../api_models/tracking.js';
 import { TERMINAL_STATUSES } from '../../common_enums/enums.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
 import { getOrderFor } from '../core/orders.js';
@@ -34,15 +34,26 @@ export const server =
     app.get(
       '/api/orders/:id/track',
       {
+        preParsing: orderRead.guard(state),
         schema: {
           tags: ['tracking'],
           summary: 'Live order tracking over Server-Sent Events',
           description:
-            'Events: snapshot, status, assignment, location, route. Each `data` is the full current state. ' +
-            'The stream ends after the event that reports DELIVERED or CANCELLED. A reconnect starts with a fresh snapshot.',
+            'Responds with `text/event-stream`. Events: `snapshot` (always first), `status`, `assignment`, `location`, `route`. ' +
+            'Each frame is `id: <n>`, `event: <type>`, `data: <JSON>`; every `data` is the full current state in the schema below. ' +
+            'A `: hb` comment is sent every 15 s. The stream ends after the event that reports DELIVERED or CANCELLED. ' +
+            'A reconnect starts with a fresh snapshot.',
           security: BEARER,
           params: IdParams,
-          produces: ['text/event-stream'],
+          response: withErrors(
+            {
+              200: {
+                description: 'An event stream; the schema is the JSON carried in each `data:` line',
+                content: { 'text/event-stream': { schema: TrackingEvent } },
+              },
+            },
+            [...AUTH_ERRORS, 'VALIDATION_ERROR', 'ORDER_NOT_FOUND', 'TOO_MANY_STREAMS', 'SERVICE_UNAVAILABLE'],
+          ),
         },
       },
       async (request, reply) => {

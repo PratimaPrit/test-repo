@@ -1,5 +1,5 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
-import { BEARER, withErrors } from '../../api_models/common.js';
+import { AUTH_ERRORS, BEARER, withErrors } from '../../api_models/common.js';
 import { IncomingWebhookEvent, MockPayParams, MockPayResponse, SignatureHeaders, WebhookResponse } from '../../api_models/payments.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
 import { handleEvent, mockSuccessEvent } from '../core/payments.js';
@@ -40,7 +40,13 @@ export const webhookServer =
           description: 'Header `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>." + raw body)>`.',
           headers: SignatureHeaders,
           body: IncomingWebhookEvent,
-          response: withErrors({ 200: WebhookResponse }),
+          response: withErrors({ 200: WebhookResponse }, [
+            'INVALID_SIGNATURE',
+            'SIGNATURE_EXPIRED',
+            'VALIDATION_ERROR',
+            'ORDER_NOT_FOUND',
+            'PAYLOAD_TOO_LARGE',
+          ]),
         },
       },
       async (request, reply) => {
@@ -61,12 +67,13 @@ export const mockServer =
     app.post(
       '/api/payments/mock/:orderId/pay',
       {
+        preParsing: paymentWrite.guard(state),
         schema: {
           tags: ['payments'],
           summary: 'Test hook: deliver a signed payment.succeeded webhook for an order',
           security: BEARER,
           params: MockPayParams,
-          response: withErrors({ 202: MockPayResponse }),
+          response: withErrors({ 202: MockPayResponse }, [...AUTH_ERRORS, 'VALIDATION_ERROR', 'ORDER_NOT_FOUND']),
         },
       },
       async (request, reply) => {

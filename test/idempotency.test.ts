@@ -36,9 +36,11 @@ describe('idempotent order creation', () => {
     expect([res.status, (res.body as ErrorReply).error.code]).toEqual([422, 'IDEMPOTENCY_KEY_REUSED']);
   });
 
-  it('requires the Idempotency-Key header', async () => {
-    const res = await create(undefined);
-    expect([res.status, (res.body as ErrorReply).error.code]).toEqual([400, 'IDEMPOTENCY_KEY_REQUIRED']);
+  it('creates a separate order for every request that sends no Idempotency-Key', async () => {
+    const [first, second] = await Promise.all([create(undefined), create(undefined)]);
+    expect([first.status, second.status]).toEqual([201, 201]);
+    expect(first.body.id).not.toBe(second.body.id);
+    expect([first.headers['idempotent-replayed'], second.headers['idempotent-replayed']]).toEqual([undefined, undefined]);
   });
 
   it('accepts the alias field names and computes a numeric total', async () => {

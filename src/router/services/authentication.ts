@@ -36,10 +36,33 @@ export class NoAuth implements AuthenticateAndFetch<null> {
   }
 }
 
-export class JWTAuth<P extends Permission> implements AuthenticateAndFetch<UserActor<RolesWith<P>>> {
-  constructor(readonly permission: P) {}
+// An auth type that needs only the request line and headers. Routes register its guard as `preParsing`:
+// after the rate limiter (so rejected callers still spend their budget) and before the body is parsed or
+// validated (so missing credentials are always 401 and never a 400 about the body).
+abstract class HeaderAuth<T> implements AuthenticateAndFetch<T> {
+  private readonly proven = new WeakMap<FastifyRequest, T>();
 
-  async authenticateAndFetch(request: FastifyRequest, state: AuthState): Promise<UserActor<RolesWith<P>>> {
+  protected abstract prove(request: FastifyRequest, state: AuthState): T;
+
+  guard(state: AuthState) {
+    return async (request: FastifyRequest): Promise<void> => {
+      this.proven.set(request, this.prove(request, state));
+    };
+  }
+
+  async authenticateAndFetch(request: FastifyRequest, state: AuthState): Promise<T> {
+    const proven = this.proven.get(request);
+    // a route registered without the guard is checked here instead: later, but never left open
+    return proven === undefined ? this.prove(request, state) : proven;
+  }
+}
+
+export class JWTAuth<P extends Permission> extends HeaderAuth<UserActor<RolesWith<P>>> {
+  constructor(readonly permission: P) {
+    super();
+  }
+
+  protected prove(request: FastifyRequest, state: AuthState): UserActor<RolesWith<P>> {
     const { sub, role } = parseJwtPayload(request, state);
     checkPermission(this.permission, role);
     return { id: sub, role };
@@ -47,10 +70,12 @@ export class JWTAuth<P extends Permission> implements AuthenticateAndFetch<UserA
 }
 
 // For /api/riders/:id/...: the token must hold the permission and belong to that rider, unless it is an admin's.
-export class JWTAuthRiderFromRoute<P extends Permission> implements AuthenticateAndFetch<UserActor<RolesWith<P>>> {
-  constructor(readonly requiredPermission: P) {}
+export class JWTAuthRiderFromRoute<P extends Permission> extends HeaderAuth<UserActor<RolesWith<P>>> {
+  constructor(readonly requiredPermission: P) {
+    super();
+  }
 
-  async authenticateAndFetch(request: FastifyRequest, state: AuthState): Promise<UserActor<RolesWith<P>>> {
+  protected prove(request: FastifyRequest, state: AuthState): UserActor<RolesWith<P>> {
     const { sub, role } = parseJwtPayload(request, state);
     checkPermission(this.requiredPermission, role);
     const { id } = request.params as { id: string };
@@ -62,8 +87,8 @@ export class JWTAuthRiderFromRoute<P extends Permission> implements Authenticate
 }
 
 // A static shared secret in X-Eval-Token, enforced only when one is configured.
-export class EvalHookAuth implements AuthenticateAndFetch<null> {
-  async authenticateAndFetch(request: FastifyRequest, state: AuthState): Promise<null> {
+export class EvalHookAuth extends HeaderAuth<null> {
+  protected prove(request: FastifyRequest, state: AuthState): null {
     const expected = state.conf.EVAL_HOOK_TOKEN;
     if (expected === undefined) return null;
     const given = Buffer.from(String(request.headers['x-eval-token'] ?? ''));

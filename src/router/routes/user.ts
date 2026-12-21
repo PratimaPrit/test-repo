@@ -1,6 +1,6 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import type { FastifyRequest } from 'fastify';
-import { BEARER, withErrors } from '../../api_models/common.js';
+import { AUTH_ERRORS, BEARER, withErrors } from '../../api_models/common.js';
 import { SignInRequest, SignUpRequest, TokenResponse, UserInfoResponse } from '../../api_models/user.js';
 import type { User } from '../../domain_models/user.js';
 import { getUser, signIn, signUp } from '../core/user.js';
@@ -24,7 +24,12 @@ export const server =
       '/api/auth/register',
       {
         config: credentialLimit,
-        schema: { tags, summary: 'Register a customer, restaurant or rider', body: SignUpRequest, response: withErrors({ 201: TokenResponse }) },
+        schema: {
+          tags,
+          summary: 'Register a customer, restaurant or rider',
+          body: SignUpRequest,
+          response: withErrors({ 201: TokenResponse }, ['VALIDATION_ERROR', 'EMAIL_TAKEN', 'RATE_LIMITED']),
+        },
       },
       async (request, reply) => {
         const created = await serverWrap('UserSignUp', state, request, async (state) => session(await signUp(state, request.body)), noAuth);
@@ -36,7 +41,12 @@ export const server =
       '/api/auth/login',
       {
         config: credentialLimit,
-        schema: { tags, summary: 'Exchange credentials for a token', body: SignInRequest, response: withErrors({ 200: TokenResponse }) },
+        schema: {
+          tags,
+          summary: 'Exchange credentials for a token',
+          body: SignInRequest,
+          response: withErrors({ 200: TokenResponse }, ['VALIDATION_ERROR', 'INVALID_CREDENTIALS', 'RATE_LIMITED']),
+        },
       },
       (request) =>
         serverWrap('UserSignIn', state, request, async (state) => session(await signIn(state, request.body.email, request.body.password)), noAuth),
@@ -44,7 +54,10 @@ export const server =
 
     app.get(
       '/api/auth/me',
-      { schema: { tags, summary: 'The authenticated user', security: BEARER, response: withErrors({ 200: UserInfoResponse }) } },
+      {
+        preParsing: accountRead.guard(state),
+        schema: { tags, summary: 'The authenticated user', security: BEARER, response: withErrors({ 200: UserInfoResponse }, AUTH_ERRORS) },
+      },
       (request) =>
         serverWrap('UserInfo', state, request, async (state, actor) => ({ user: userResponse(await getUser(state, actor.id)) }), accountRead),
     );

@@ -13,7 +13,10 @@ export type IncomingWebhookEvent = Static<typeof IncomingWebhookEvent>;
 
 export const WebhookResponse = Type.Object({ received: Type.Literal(true), duplicate: Type.Optional(Type.Literal(true)) });
 
-export const SignatureHeaders = Type.Object({ 'x-signature': Type.Optional(Type.String({ maxLength: 200 })) });
+// Required. A missing or malformed value is answered 401 by the signature check, which runs before this schema.
+export const SignatureHeaders = Type.Object({
+  'x-signature': Type.String({ description: 't=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>." + raw body)>' }),
+});
 
 export const MockPayParams = Type.Object({ orderId: Uuid });
 export const MockPayResponse = Type.Object({ event_id: Type.String() });
