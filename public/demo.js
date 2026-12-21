@@ -278,7 +278,7 @@ function applyTrackEvent(eventName, data) {
   setEta(data.eta_seconds, data.eta_at);
   const parts = [`status=${data.status}`];
   if (typeof data.eta_seconds === 'number') parts.push(`eta=${data.eta_seconds}s`);
-  if (data.rider_id) parts.push(`rider=${String(data.rider_id).slice(0, 8)}`);
+  if (data.rider_id) parts.push(`rider=…${String(data.rider_id).slice(-6)}`);
   if (data.rider_location) parts.push(`at ${data.rider_location.lat.toFixed(5)},${data.rider_location.lng.toFixed(5)}`);
   addLog(eventName, parts.join(' '));
 }
@@ -319,7 +319,7 @@ async function readStream(orderId, token, signal, onRetry) {
     } catch {
       return;
     }
-    applyTrackEvent(frame.event, data);
+    applyTrackEvent(data.type, data);
   }, onRetry);
   const reader = res.body.getReader();
   const decoder = new TextDecoder();

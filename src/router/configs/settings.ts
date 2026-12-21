@@ -26,6 +26,8 @@ const SettingsSchema = Type.Object({
   DISPATCH_MAX_RADIUS_M: Type.Integer({ minimum: 1, default: 20000 }),
   DISPATCH_SWEEP_MS: Type.Integer({ minimum: 20, default: 2000 }),
   DISPATCH_CONCURRENCY: Type.Integer({ minimum: 1, default: 20 }),
+  TRACK_STREAMS_PER_USER: Type.Integer({ minimum: 1, default: 100 }),
+  TRACK_REFRESH_MS: Type.Integer({ minimum: 50, default: 15000 }),
   RATE_LIMIT_ENABLED: Type.Boolean({ default: true }),
   RATE_LIMIT_MAX: Type.Integer({ minimum: 1, default: 1200 }),
   CORS_ORIGINS: Type.String({ default: '' }),

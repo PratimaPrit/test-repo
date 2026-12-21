@@ -1,6 +1,7 @@
 import type { TrackingEvent } from '../../../api_models/tracking.js';
 import { isInTerminalState, type TrackEventType } from '../../../common_enums/enums.js';
 import type { Point } from '../../../common_utils/geo.js';
+import { startLoop, type Loop } from '../../../common_utils/loop.js';
 import type { Order } from '../../../domain_models/order.js';
 import { findOrder } from '../../../storage_impl/orders.js';
 import { subscribeTracking } from '../../../storage_impl/redis/pub_sub.js';
@@ -34,7 +35,7 @@ interface Entry {
   tail: Promise<unknown>;
 }
 
-type HubState = Pick<AppState, 'store' | 'redis' | 'locations' | 'log'>;
+type HubState = Pick<AppState, 'conf' | 'store' | 'redis' | 'locations' | 'log'>;
 
 function toEvent(type: TrackEventType, { order, siblings, riderPos }: Loaded): TrackingEvent {
   const etaSeconds = estimate(order, riderPos, siblings, Date.now());
@@ -56,6 +57,7 @@ export function makeHub(state: HubState): TrackingHub {
   const ordersByRider = new Map<RiderId, Set<OrderId>>();
   let streams = 0;
   let unsubscribe: (() => Promise<void>) | undefined;
+  let refresh: Loop | undefined;
 
   function reindex(orderId: OrderId, before: RiderId | null | undefined, after: RiderId | null) {
     if (before === after) return;
@@ -103,9 +105,16 @@ export function makeHub(state: HubState): TrackingHub {
           }
         },
       });
+      // While an order waits (kitchen, silent rider) nothing else is sent, yet its ETA still moves with the clock.
+      // The refresh is computed from the state already held, so it costs no query; it is also the stream's keep-alive.
+      refresh = startLoop('tracking-refresh', state.conf.TRACK_REFRESH_MS, state.log, async () => {
+        for (const entry of entries.values()) if (entry.loaded) emit(entry, toEvent('eta', entry.loaded), false);
+      });
     },
 
     async stop() {
+      refresh?.stop();
+      refresh = undefined;
       await unsubscribe?.();
       unsubscribe = undefined;
     },

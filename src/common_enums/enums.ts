@@ -7,7 +7,8 @@ export const ORDER_EVENT_TYPES = ['status', 'assignment', 'payment', 'offer'] as
 export const ACTOR_ROLES = [...ROLES, 'system'] as const;
 export const OUTBOX_TOPICS = ['dispatch.requested', 'offer.expire', 'order.event'] as const;
 export const TRACK_SIGNALS = ['status', 'assignment', 'route'] as const;
-export const TRACK_EVENT_TYPES = ['snapshot', ...TRACK_SIGNALS, 'location'] as const;
+// snapshot: first frame of a stream. location: a rider ping. eta: the periodic refresh while nothing else happens.
+export const TRACK_EVENT_TYPES = ['snapshot', ...TRACK_SIGNALS, 'location', 'eta'] as const;
 export const SURGE_LEVELS = ['normal', 'busy', 'surge'] as const;
 export const SUPPORT_INTENTS = ['where_is_my_order', 'why_late'] as const;
 export const ANSWER_SOURCES = ['llm', 'rules'] as const;

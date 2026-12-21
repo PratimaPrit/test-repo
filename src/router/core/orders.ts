@@ -23,7 +23,7 @@ import { findUser } from '../../storage_impl/users.js';
 import type { AppState } from '../routes/app.js';
 import { canMove, partyOf, performers, TRANSITIONS } from './orders/state_machine.js';
 import { estimate } from './tracking/eta.js';
-import { generateId, type OrderId, type UserId } from '../../common_utils/id_type.js';
+import { generateId, type OrderId, type RiderId, type UserId } from '../../common_utils/id_type.js';
 
 // prep + pickup dwell + travel + slack: what the customer is promised at checkout
 const PROMISE_BASE_S = 900 + 120 + 300;
@@ -176,6 +176,18 @@ export function transition(
     }
     return repeat ? order : applyTransition(tx, order, target, actor, reason);
   });
+}
+
+// getOrderFor's rule, re-applied to a stream that is already open. Only a rider's access can lapse while they
+// watch: the order goes to another rider, or the offer that let them in is resolved.
+export async function mayKeepTracking(
+  state: Pick<AppState, 'store'>,
+  actor: UserActor,
+  orderId: OrderId,
+  assignedTo: RiderId | null,
+): Promise<boolean> {
+  if (actor.role !== 'rider' || assignedTo === actor.id) return true;
+  return assignedTo === null && hasPendingOffer(state.store.conn, orderId, actor.id);
 }
 
 // Caller holds the order row lock and has established that `target` is legal for `actor`.

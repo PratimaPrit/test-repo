@@ -52,7 +52,7 @@ export async function buildAppState(conf: Settings): Promise<OwnedAppState> {
     jwt: createJwtCodec(conf),
     locations,
     relay,
-    hub: makeHub({ store, redis, locations, log }),
+    hub: makeHub({ conf, store, redis, locations, log }),
     llm: makeLlm(conf, log),
     async close() {
       await relay.stop();

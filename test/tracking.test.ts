@@ -7,7 +7,7 @@ describe('live tracking over SSE', () => {
   let base: string;
 
   beforeAll(async () => {
-    t = await startTestApp({ RIDER_OFFLINE_AFTER_MS: 60_000, OFFER_TTL_MS: 5000 });
+    t = await startTestApp({ RIDER_OFFLINE_AFTER_MS: 60_000, OFFER_TTL_MS: 5000, TRACK_STREAMS_PER_USER: 5 });
     a = await t.actors({ riders: 1, restaurants: 1, customers: 2 });
     base = await t.listen();
   });
@@ -61,6 +61,8 @@ describe('live tracking over SSE', () => {
     await t.setStatus(rider, order.id, 'DELIVERED');
     await stream.ended;
     expect(stream.frames.at(-1)).toMatchObject({ event: 'status', data: { status: 'DELIVERED', eta_seconds: 0, eta_minutes: 0 } });
+    // no frame is a named event, so a plain EventSource `onmessage` handler receives all of them
+    expect(stream.frames.filter((frame) => frame.named)).toEqual([]);
   });
 
   it('refuses a caller who is not a party to the order', async () => {
@@ -80,5 +82,58 @@ describe('live tracking over SSE', () => {
     expect(sixth.status).toBe(429);
     open.forEach((stream) => stream.close());
     await waitFor(async () => t.state.hub.streams === 0);
+  });
+});
+
+describe('a tracking stream while nothing else is happening', () => {
+  let t: TestApp;
+  let a: Actors;
+  let base: string;
+
+  beforeAll(async () => {
+    t = await startTestApp({ RIDER_OFFLINE_AFTER_MS: 60_000, OFFER_TTL_MS: 400, TRACK_REFRESH_MS: 100 });
+    a = await t.actors({ riders: 2, restaurants: 1, customers: 1 });
+    base = await t.listen();
+  });
+  afterAll(() => t.close());
+
+  it('keeps sending a fresh ETA during food preparation', async () => {
+    const order = await t.paidOrder(a.customers[0], a.restaurants[0]);
+    const stream = await openStream(`${base}/api/orders/${order.id}/track`, a.customers[0].token);
+    await waitFor(async () => stream.frames.filter((frame) => frame.event === 'eta').length >= 3);
+
+    const [snapshot, ...rest] = stream.frames;
+    const refreshed = rest.filter((frame) => frame.event === 'eta');
+    expect(refreshed.every((frame) => frame.data.status === 'ACCEPTED' && frame.data.order_id === order.id)).toBe(true);
+    expect(refreshed.every((frame) => (frame.data.eta_seconds as number) <= (snapshot.data.eta_seconds as number))).toBe(true);
+    stream.close();
+    await t.setStatus(a.customers[0], order.id, 'CANCELLED');
+  });
+
+  it("ends a rider's stream once their offer has gone, before anything about the next rider is sent", async () => {
+    const order = await t.paidReadyOrder(a.customers[0], a.restaurants[0]);
+    const offered = async (rider: (typeof a.riders)[number]) => (await t.offers(rider)).some((offer) => offer.order_id === order.id);
+    const first = await waitFor(async () => {
+      for (const rider of a.riders) if (await offered(rider)) return rider;
+    });
+    const second = a.riders.find((rider) => rider.id !== first.id)!;
+    const url = `${base}/api/orders/${order.id}/track`;
+
+    const stream = await openStream(url, first.token);
+    expect(stream.status).toBe(200);
+    // the first rider ignores the offer; it expires and the order is offered to, and taken by, the second
+    await t.takeOffer(second, order.id);
+    await stream.ended;
+    await t.ping(second, order.pickup);
+    await t.setStatus(second, order.id, 'PICKED_UP');
+
+    expect(stream.frames[0].event).toBe('snapshot');
+    expect(stream.frames.filter((frame) => frame.data.rider_id !== null || frame.data.rider_location !== null)).toEqual([]);
+    expect((await openStream(url, first.token)).status).toBe(404);
+
+    const assigned = await openStream(url, second.token);
+    await waitFor(async () => assigned.frames.length >= 1);
+    expect(assigned.frames[0].data).toMatchObject({ status: 'PICKED_UP', rider_id: second.id });
+    assigned.close();
   });
 });

@@ -4,15 +4,13 @@ import { TrackingEvent } from '../../api_models/tracking.js';
 import { isInTerminalState } from '../../common_enums/enums.js';
 import type { Flow } from '../../common_enums/flow.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
-import { getOrderFor } from '../core/orders.js';
+import { getOrderFor, mayKeepTracking } from '../core/orders.js';
 import { serverWrap } from '../services/api.js';
 import { JWTAuth } from '../services/authentication.js';
 import type { AppState } from './app.js';
 import type { UserId } from '../../common_utils/id_type.js';
 
-const MAX_STREAMS_PER_USER = 5;
 const MAX_STREAMS = 10_000;
-const HEARTBEAT_MS = 15_000;
 const RETRY_MS = 3000;
 
 export const server =
@@ -23,7 +21,9 @@ export const server =
 
     function acquire(userId: UserId): () => void {
       const mine = streamsByUser.get(userId) ?? 0;
-      if (mine >= MAX_STREAMS_PER_USER) throw new ApiErrorResponse('TOO_MANY_STREAMS', 'Too many open tracking streams for this user');
+      if (mine >= state.conf.TRACK_STREAMS_PER_USER) {
+        throw new ApiErrorResponse('TOO_MANY_STREAMS', 'Too many open tracking streams for this user');
+      }
       if (state.hub.streams >= MAX_STREAMS) throw new ApiErrorResponse('SERVICE_UNAVAILABLE', 'Tracking is at capacity, retry shortly');
       streamsByUser.set(userId, mine + 1);
       return () => {
@@ -41,10 +41,11 @@ export const server =
           tags: ['tracking'],
           operationId: 'OrdersTrack' satisfies Flow, summary: 'Live order tracking over Server-Sent Events',
           description:
-            'Responds with `text/event-stream`. Events: `snapshot` (always first), `status`, `assignment`, `location`, `route`. ' +
-            'Each frame is `id: <n>`, `event: <type>`, `data: <JSON>`; every `data` is the full current state in the schema below. ' +
-            'A `: hb` comment is sent every 15 s. The stream ends after the event that reports DELIVERED or CANCELLED. ' +
-            'A reconnect starts with a fresh snapshot.',
+            'Responds with `text/event-stream`. Each frame is `id: <n>` and `data: <JSON>`, with no `event:` line, so a ' +
+            'standard EventSource receives every frame in `onmessage`. The kind of frame is `type` inside the JSON: ' +
+            '`snapshot` (always first), `status`, `assignment`, `location`, `route`, `eta` (a refresh every 15 s). ' +
+            'Every `data` is the full current state in the schema below. The stream ends after the frame that reports ' +
+            'DELIVERED or CANCELLED. A reconnect starts with a fresh snapshot.',
           security: BEARER,
           params: OrderIdParams,
           response: withErrors(
@@ -60,13 +61,13 @@ export const server =
       },
       async (request, reply) => {
         const orderId = request.params.id;
-        const release = await serverWrap(
+        const { actor, release } = await serverWrap(
           'OrdersTrack',
           state,
           request,
           async (state, actor) => {
             await getOrderFor(state, orderId, actor);
-            return acquire(actor.id);
+            return { actor, release: acquire(actor.id) };
           },
           orderRead,
         );
@@ -86,9 +87,27 @@ export const server =
         stream.write(`retry: ${RETRY_MS}\n\n`);
 
         let sequence = 0;
-        const send = (event: TrackingEvent, final: boolean) => {
-          stream.write(`id: ${++sequence}\nevent: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`);
+        // No `event:` line: an unnamed frame is what EventSource delivers to `onmessage`. The kind is `type` in the data.
+        const write = (event: TrackingEvent, final: boolean) => {
+          if (stream.writableEnded) return;
+          stream.write(`id: ${++sequence}\ndata: ${JSON.stringify(event)}\n\n`);
           if (final) stream.end();
+        };
+        // A rider was let in by an offer or an assignment, and either can end while the stream is open. Their frames
+        // are re-authorized one at a time, in order; the first one they may not see ends the stream unsent.
+        let gate = Promise.resolve();
+        const send = (event: TrackingEvent, final: boolean) => {
+          if (actor.role !== 'rider') return write(event, final);
+          gate = gate
+            .then(async () => {
+              if (stream.writableEnded) return;
+              if (await mayKeepTracking(state, actor, orderId, event.rider_id)) write(event, final);
+              else stream.end();
+            })
+            .catch((err: unknown) => {
+              request.log.error({ err }, 'tracking_access_check_failed');
+              stream.end();
+            });
         };
 
         // Subscribe first and hold live events back until the snapshot is out, so it is always the first frame.
@@ -97,9 +116,7 @@ export const server =
           if (backlog) backlog.push([event, final]);
           else send(event, final);
         });
-        const heartbeat = setInterval(() => stream.write(': hb\n\n'), HEARTBEAT_MS);
         stream.on('close', () => {
-          clearInterval(heartbeat);
           unsubscribe();
           release();
         });
@@ -109,7 +126,7 @@ export const server =
         send(snapshot, isInTerminalState(snapshot.status));
         const held = backlog;
         backlog = null;
-        for (const [event, final] of held) if (!stream.writableEnded) send(event, final);
+        for (const [event, final] of held) send(event, final);
       },
     );
   };

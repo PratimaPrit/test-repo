@@ -224,8 +224,11 @@ export async function startTestApp(overrides: SettingsInput = {}, { workers = tr
 }
 
 export interface SseFrame {
+  // the frame's kind, read from `type` in its data
   event: string;
   data: TrackingEvent;
+  // true when the frame carried an `event:` line, which would hide it from EventSource.onmessage
+  named: boolean;
 }
 
 export interface SseStream {
@@ -251,8 +254,10 @@ export async function openStream(url: string, token: string): Promise<SseStream>
           const lines = buffer.slice(0, cut).split('\n');
           buffer = buffer.slice(cut + 2);
           const field = (name: string) => lines.find((line) => line.startsWith(`${name}: `))?.slice(name.length + 2);
-          const [event, data] = [field('event'), field('data')];
-          if (event && data) frames.push({ event, data: JSON.parse(data) });
+          const data = field('data');
+          if (data === undefined) continue;
+          const parsed = JSON.parse(data) as TrackingEvent;
+          frames.push({ event: parsed.type, data: parsed, named: field('event') !== undefined });
         }
       }
     } catch {

@@ -158,6 +158,8 @@ value counts as unset.
 | `DISPATCH_RADIUS_M` / `DISPATCH_MAX_RADIUS_M` | `5000` / `20000` | |
 | `DISPATCH_SWEEP_MS` | `2000` | |
 | `DISPATCH_CONCURRENCY` | `20` | |
+| `TRACK_STREAMS_PER_USER` | `100` | concurrent tracking streams one user may hold |
+| `TRACK_REFRESH_MS` | `15000` | how often an open tracking stream gets a fresh ETA frame |
 | `RATE_LIMIT_ENABLED` / `RATE_LIMIT_MAX` | `true` / `1200` | per principal per minute |
 | `CORS_ORIGINS` | empty | comma list; empty registers no CORS plugin |
 | `TRUST_PROXY` | `false` | `true` on Railway |
@@ -329,12 +331,13 @@ time. Errors: 404 `ORDER_NOT_FOUND` (unknown id, or the caller is not a party).
 `content-type: text/event-stream`, `cache-control: no-cache, no-transform`,
 `x-accel-buffering: no`.
 
-- The stream starts with `retry: 3000`, then frames `id: <n>\nevent: <type>\ndata: <json>\n\n`. A comment line `: hb` is sent every 15 s.
-- Event types: `snapshot` (always first), `status`, `assignment`, `location`, `route`.
+- The stream starts with `retry: 3000`, then frames `id: <n>\ndata: <json>\n\n`. There is no `event:` line, so a standard `EventSource` receives every frame in `onmessage`.
+- The kind of frame is `type` inside the JSON: `snapshot` (always first), `status`, `assignment`, `location`, `route`, and `eta`, a refresh sent every `TRACK_REFRESH_MS` (15 s) so the ETA keeps updating while the order waits. It also keeps the connection alive.
 - Every `data` object has the same shape and carries full current state.
+- A rider's stream ends as soon as the order is no longer theirs to see (their offer expired or was withdrawn, or the order went to another rider); no frame about the other rider is sent to them.
 - After the event for a terminal status (`DELIVERED`, `CANCELLED`) the server ends the stream. `DELIVERED` has `eta_seconds: 0`; `CANCELLED` has `eta_seconds: null`.
 - A reconnect gets a fresh `snapshot`; there is no replay.
-- Limits: 5 concurrent streams per user (429 `TOO_MANY_STREAMS`), 10000 per process (503 `SERVICE_UNAVAILABLE`).
+- Limits: `TRACK_STREAMS_PER_USER` (100) concurrent streams per user (429 `TOO_MANY_STREAMS`), 10000 per process (503 `SERVICE_UNAVAILABLE`).
 - Errors before the stream opens use the JSON envelope: 401, 404 `ORDER_NOT_FOUND` (unknown id or not a party), 429, 503.
 
 Example:
@@ -343,14 +346,10 @@ Example:
 retry: 3000
 
 id: 1
-event: snapshot
 data: {"type":"snapshot","order_id":"…","status":"READY","rider_id":null,"rider_location":null,"eta_seconds":1040,"eta_minutes":18,"eta_at":"2026-12-21T12:40:28.000Z","ts":"2026-12-21T12:23:08.000Z"}
 
 id: 2
-event: location
 data: {"type":"location","order_id":"…","status":"PICKED_UP","rider_id":"…","rider_location":{"lat":12.97,"lng":77.59},"eta_seconds":412,"eta_minutes":7,"eta_at":"2026-12-21T12:30:00.000Z","ts":"2026-12-21T12:23:08.000Z"}
-
-: hb
 ```
 
 ```sh
@@ -561,7 +560,7 @@ npm run typecheck
 npm test
 ```
 
-12 files, 74 tests. They are integration tests: vitest runs them one file at a
+12 files, 76 tests. They are integration tests: vitest runs them one file at a
 time against the real Postgres and Redis started by `npm run infra`, with no
 mocks of either. `test/helpers.ts` builds the app with short timers
 (`OFFER_TTL_MS=400`, `RIDER_OFFLINE_AFTER_MS=600`, `DISPATCH_SWEEP_MS=100`),
@@ -577,7 +576,7 @@ uses a real socket.
 | `test/payments.test.ts` | Valid signature accepts and pays the order; flipped digit, altered body, old timestamp and missing header are 401; a repeated event id is processed once; unknown order is 404 and does not consume the id; a payment for a cancelled order leaves `refund_due`; malformed signed event is 400. |
 | `test/location.test.ts` | `nearby` returns riders nearest first; a ping marks the rider online; a latitude the index cannot hold is 400, not 503, for pings and for eval `near` (no actors created); alternative spellings of a position are accepted; the offline sweep removes only silent riders; a silent rider goes offline and gets no offer. |
 | `test/dispatch-race.test.ts` | 25 racing dispatches give one pending offer; 10 parallel accepts assign once; accept after expiry is 409 and releases the slot; nearest idle rider first; batching; expiry re-offers to another rider; an online rider behind 31 just-offline ones is still found; 10 riders and 30 orders never double-assign or exceed capacity. |
-| `test/tracking.test.ts` | Stream order `snapshot`, `status`, `assignment`, falling `location` ETAs, end on `DELIVERED`; non-party is 404; per-user stream cap. |
+| `test/tracking.test.ts` | Stream order `snapshot`, `status`, `assignment`, falling `location` ETAs, end on `DELIVERED`; no frame is a named event; non-party is 404; per-user stream cap; a fresh ETA frame keeps arriving during preparation; a rider's stream ends when their offer is gone, with nothing about the next rider sent. |
 | `test/support.test.ts` | Rules path: real status in the answer; slow kitchen classified as `RESTAURANT_PREP_SLOW`; another customer's order is 404; no-orders case; question length cap; `validateAnswer` guard. |
 | `test/support-llm.test.ts` | LLM path against a stub Messages API: grounded answer returns `source: "llm"`; a wrong status is discarded; the model cannot read another customer's order; three API failures open the breaker. |
 | `test/rate-limit.test.ts` | 429 in the standard envelope over budget; one budget per user; made-up tokens share the address budget; health probes exempt. |
