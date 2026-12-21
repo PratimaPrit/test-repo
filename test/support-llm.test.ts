@@ -8,20 +8,14 @@ interface ModelRequest {
   messages: { role: string; content: string | { type: string; content?: string }[] }[];
 }
 
-type ModelReply = { status: 400 } | { text: string } | { tool: string; input: object; delayMs?: number };
+type ModelReply = { status: 400 | 401 | 404 } | { text: string } | { tool: string; input: object; delayMs?: number };
+
+const ERROR_TYPE = { 400: 'invalid_request_error', 401: 'authentication_error', 404: 'not_found_error' } as const;
 
 // Stands in for the Anthropic Messages API so the tool loop, the output guard and the breaker run for real.
-function stubModel(decide: (request: ModelRequest) => ModelReply, lookup: () => number) {
+function stubModel(decide: (request: ModelRequest) => ModelReply) {
   const requests: ModelRequest[] = [];
   const server: Server = createServer((req, res) => {
-    // GET /v1/models/<id>: what the boot-time check asks
-    if (req.method === 'GET') {
-      const status = lookup();
-      res.writeHead(status, { 'content-type': 'application/json' });
-      const type = status === 401 ? 'authentication_error' : status === 404 ? 'not_found_error' : 'api_error';
-      const body = status === 200 ? { type: 'model', id: 'stub', display_name: 'Stub', created_at: '2026-01-01T00:00:00Z' } : { type: 'error', error: { type, message: 'stub' } };
-      return void res.end(JSON.stringify(body));
-    }
     let raw = '';
     req.on('data', (chunk) => (raw += chunk));
     req.on('end', () => {
@@ -29,8 +23,8 @@ function stubModel(decide: (request: ModelRequest) => ModelReply, lookup: () => 
       requests.push(request);
       const reply = decide(request);
       if ('status' in reply) {
-        res.writeHead(400, { 'content-type': 'application/json' });
-        return res.end(JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'stub failure' } }));
+        res.writeHead(reply.status, { 'content-type': 'application/json' });
+        return res.end(JSON.stringify({ type: 'error', error: { type: ERROR_TYPE[reply.status], message: 'stub failure' } }));
       }
       const content =
         'text' in reply
@@ -68,8 +62,7 @@ describe('support assistant (LLM path against a stub model)', () => {
   let t: TestApp;
   let a: Actors;
   let decide: (request: ModelRequest) => ModelReply = () => ({ status: 400 });
-  let lookupStatus = 200;
-  const stub = stubModel((request) => decide(request), () => lookupStatus);
+  const stub = stubModel((request) => decide(request));
   const ask = (token: string, body: object) => t.call('POST', '/api/support/ask', { token, body });
   const contextOrder = (request: ModelRequest) => /Order in context: (\S+)/.exec(String(request.messages[0].content))![1];
 
@@ -87,25 +80,23 @@ describe('support assistant (LLM path against a stub model)', () => {
     stub.server.close();
   });
 
-  it('fails the boot check when the provider refuses the key or the model, and only then', async () => {
-    lookupStatus = 200;
-    await expect(t.state.llm.verify()).resolves.toBeUndefined();
+  it('answers with an error, not a rules answer, when the provider refuses the key or the model', async () => {
+    const order = await t.paidOrder(a.customers[0], a.restaurants[0]);
+    const question = { question: 'Where is my order?', order_id: order.id };
 
-    lookupStatus = 401;
-    const refused = await t.state.llm.verify().then(
-      () => null,
-      (err: Error) => err,
-    );
-    expect(refused?.message).toMatch(/ANTHROPIC_API_KEY was rejected/);
-    expect(refused?.message).not.toContain('test-key');
+    decide = () => ({ status: 401 });
+    const wrongKey = await ask(a.customers[0].token, question);
+    expect([wrongKey.status, wrongKey.body.error.code]).toEqual([503, 'SERVICE_UNAVAILABLE']);
+    expect(wrongKey.body.error.message).toMatch(/rejected the configured ANTHROPIC_API_KEY/);
+    expect(JSON.stringify(wrongKey.body)).not.toContain('test-key');
 
-    lookupStatus = 404;
-    await expect(t.state.llm.verify()).rejects.toThrow(/ANTHROPIC_MODEL ".+" is not available/);
+    decide = () => ({ status: 404 });
+    const wrongModel = await ask(a.customers[0].token, question);
+    expect([wrongModel.status, wrongModel.body.error.message]).toEqual([503, expect.stringMatching(/ANTHROPIC_MODEL is not available/)]);
 
-    // the provider being down is not a configuration error: the app still starts
-    lookupStatus = 503;
-    await expect(t.state.llm.verify()).resolves.toBeUndefined();
-    lookupStatus = 200;
+    // every request says so: a refusal is not a failure the breaker should hide behind rules answers
+    decide = () => ({ status: 401 });
+    for (let i = 0; i < 4; i++) expect((await ask(a.customers[0].token, question)).status).toBe(503);
   });
 
   it('returns the model answer when it is grounded in the tool result', async () => {

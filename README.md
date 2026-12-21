@@ -149,8 +149,8 @@ value counts as unset.
 | `EVAL_HOOKS_ENABLED` | `false` | registers `/api/eval/*` |
 | `EVAL_HOOK_TOKEN` | unset | if set, `/api/eval/*` requires header `X-Eval-Token` |
 | `MOCK_PAYMENTS_ENABLED` | `false` | registers the mock payment route |
-| `ANTHROPIC_API_KEY` | required | the support assistant's model key; the app does not start without it, or if the provider rejects it |
-| `ANTHROPIC_MODEL` | `claude-sonnet-5-5` | checked at boot: the app does not start if this key cannot use the model |
+| `ANTHROPIC_API_KEY` | required | the support assistant's model key; the app does not start without it. A key the provider rejects makes `/api/support/ask` answer 503 |
+| `ANTHROPIC_MODEL` | `claude-sonnet-5-5` | a model this key cannot use makes `/api/support/ask` answer 503 |
 | `LLM_TIMEOUT_MS` | `8000` | one deadline for a whole support answer from the model, across all its tool rounds; after it the rules answer is returned |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | unset | both set: upsert one admin user at boot; password at least 10 chars |
 | `ROLE` | `all` | `api`, `worker` or `all` |
@@ -479,7 +479,7 @@ first dispatch radius and favours batching; it never changes `total`.
 - `status`, `eta_seconds` and `delay` always come from the database, never from model text.
 - `source`: `llm` when the model answered within `LLM_TIMEOUT_MS` and the answer passed every check above; otherwise `rules` (the deterministic template, used when the model is slow, failing or its answer is rejected). The answer always contains `Status: <STATUS>`.
 - `delay.reason_code`: `ON_TIME`, `PAYMENT_PENDING`, `RESTAURANT_PREP_SLOW`, `HIGH_DEMAND`, `RIDER_UNRESPONSIVE`, `NO_RIDER_AVAILABLE`, `RIDER_PICKUP_DELAY`, `BATCHED_ROUTE`, `IN_TRANSIT_DELAY`, `CANCELLED`, `UNKNOWN`.
-- Errors: 400 `VALIDATION_ERROR`, 404 `ORDER_NOT_FOUND` (not found or not owned), 429 `RATE_LIMITED`.
+- Errors: 400 `VALIDATION_ERROR`, 404 `ORDER_NOT_FOUND` (not found or not owned), 429 `RATE_LIMITED`, 503 `SERVICE_UNAVAILABLE` when the model provider refuses the configured key or model (the message names which). That case is a server misconfiguration, so it is reported as an error and not covered up with a rules answer; a provider that is merely slow or failing still gets the rules answer.
 
 ### Admin
 
@@ -581,7 +581,7 @@ uses a real socket.
 | `test/dispatch-race.test.ts` | 25 racing dispatches give one pending offer; 10 parallel accepts assign once; accept after expiry is 409 and releases the slot; nearest idle rider first; batching; expiry re-offers to another rider; an online rider behind 31 just-offline ones is still found; 10 riders and 30 orders never double-assign or exceed capacity. |
 | `test/tracking.test.ts` | Stream order `snapshot`, `status`, `assignment`, falling `location` ETAs, end on `DELIVERED`; no frame is a named event; a ping right after a pickup is measured against the new status; non-party is 404; per-user stream cap; a fresh ETA frame keeps arriving during preparation; after the rider goes silent the stream drops the last position and matches a fresh read; a rider's stream ends when their offer is gone, with nothing about the next rider sent. |
 | `test/support.test.ts` | Rules path: real status in the answer; settings refuse to load without a model key; off-topic questions get only the scope note and the status; slow kitchen classified as `RESTAURANT_PREP_SLOW`; another customer's order is 404; no-orders case; question length cap; `validateAnswer` guard. |
-| `test/support-llm.test.ts` | LLM path against a stub Messages API: the boot check fails on a refused key or unknown model and passes when the provider is merely down; grounded answer returns `source: "llm"`; an off-topic question never reaches the model; an answer that quotes the instructions, names a tool or runs long is discarded; a wrong status is discarded; the model cannot read another customer's order; one deadline covers the whole conversation, then the rules answer; three API failures open the breaker. |
+| `test/support-llm.test.ts` | LLM path against a stub Messages API: a refused key or unknown model is a 503 naming the setting, on every request; grounded answer returns `source: "llm"`; an off-topic question never reaches the model; an answer that quotes the instructions, names a tool or runs long is discarded; a wrong status is discarded; the model cannot read another customer's order; one deadline covers the whole conversation, then the rules answer; three API failures open the breaker. |
 | `test/rate-limit.test.ts` | 429 in the standard envelope over budget; one budget per user; made-up tokens share the address budget; health probes exempt. |
 | `test/eval.test.ts` | Exact response shape and usable tokens; a body missing any of the five fields is 400; every issued id carries its kind as prefix; generated ids are unique and well-formed; `X-Eval-Token` enforced when configured; route absent when the flag is off. |
 | `test/masking.test.ts` | A `Secret` gives its value only through `expose()`; loaded settings never show a credential when printed, serialized or logged. |

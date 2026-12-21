@@ -1,8 +1,16 @@
 import Anthropic from '@anthropic-ai/sdk';
 import type { FastifyBaseLogger } from 'fastify';
+import { ApiErrorResponse } from '../../../domain_models/errors/api_error_response.js';
 import type { Settings } from '../../configs/settings.js';
 import { TOOL_DEFINITIONS, type SupportTools } from './tools.js';
 import type { OrderId } from '../../../common_utils/id_type.js';
+
+// What the provider answers when the fault is in our own configuration; no retry and no waiting will change it.
+const REFUSALS: Record<number, string> = {
+  401: 'Support is unavailable: the model provider rejected the configured ANTHROPIC_API_KEY',
+  403: 'Support is unavailable: the configured ANTHROPIC_API_KEY is not permitted to use the model provider',
+  404: 'Support is unavailable: the configured ANTHROPIC_MODEL is not available to this key',
+};
 
 const MAX_ROUNDS = 4;
 const MAX_TOKENS = 400;
@@ -44,10 +52,8 @@ export interface LlmRequest {
 }
 
 export interface SupportLlm {
-  // Called once at boot. Rejects when the provider refuses the key or does not know the model: a configuration
-  // error no retry will fix. A provider that is unreachable or overloaded is not one: it is logged and the app starts.
-  verify(): Promise<void>;
-  // null when the model is unavailable (breaker open, timeout, API error): the caller falls back to rules
+  // null when the model is unavailable (breaker open, timeout, API error): the caller falls back to rules.
+  // Throws when the provider refuses our key or our model: that is our misconfiguration, and a rules answer would hide it.
   answer(request: LlmRequest): Promise<string | null>;
 }
 
@@ -100,21 +106,6 @@ export function makeLlm(config: LlmConfig, log: FastifyBaseLogger): SupportLlm {
   }
 
   return {
-    async verify() {
-      try {
-        await client.models.retrieve(config.ANTHROPIC_MODEL, undefined, { signal: AbortSignal.timeout(config.LLM_TIMEOUT_MS) });
-      } catch (err) {
-        const status = err instanceof Anthropic.APIError ? err.status : undefined;
-        if (status === 401 || status === 403) {
-          throw new Error(`Invalid configuration: ANTHROPIC_API_KEY was rejected by the model provider (HTTP ${status})`, { cause: err });
-        }
-        if (status === 404) {
-          throw new Error(`Invalid configuration: ANTHROPIC_MODEL "${config.ANTHROPIC_MODEL}" is not available to this key (HTTP 404)`, { cause: err });
-        }
-        log.warn({ err }, 'support_llm_unverified');
-      }
-    },
-
     async answer(request) {
       if (Date.now() < openUntil) return null;
       try {
@@ -122,6 +113,11 @@ export function makeLlm(config: LlmConfig, log: FastifyBaseLogger): SupportLlm {
         failures = 0;
         return text;
       } catch (err) {
+        const refused = err instanceof Anthropic.APIError ? REFUSALS[err.status ?? 0] : undefined;
+        if (refused !== undefined) {
+          log.error({ err, model: config.ANTHROPIC_MODEL }, 'support_llm_misconfigured');
+          throw new ApiErrorResponse('SERVICE_UNAVAILABLE', refused);
+        }
         failures += 1;
         if (failures >= BREAKER_THRESHOLD) {
           openUntil = Date.now() + BREAKER_OPEN_MS;

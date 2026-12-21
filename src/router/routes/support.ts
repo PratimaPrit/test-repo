@@ -22,7 +22,7 @@ export const server =
           operationId: 'SupportAsk' satisfies Flow, summary: 'Ask where an order is or why it is late',
           security: BEARER,
           body: SupportAskRequest,
-          response: withErrors({ 200: SupportAskResponse }, [...AUTH_ERRORS, 'VALIDATION_ERROR', 'ORDER_NOT_FOUND']),
+          response: withErrors({ 200: SupportAskResponse }, [...AUTH_ERRORS, 'VALIDATION_ERROR', 'ORDER_NOT_FOUND', 'SERVICE_UNAVAILABLE']),
         },
       },
       (request) =>
