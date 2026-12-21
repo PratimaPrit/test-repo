@@ -602,7 +602,7 @@ npm run simulate -- --orders 300 --riders 100 --duration 120
 | Flag | Default | Meaning |
 |---|---|---|
 | `--base` | `http://localhost:8080` | server base URL |
-| `--orders` | `200` | orders to create |
+| `--orders` | `200` | orders to create (at least 1) |
 | `--riders` | `100` | riders |
 | `--restaurants` | `10` | restaurants |
 | `--customers` | `50` | customers |
@@ -610,12 +610,31 @@ npm run simulate -- --orders 300 --riders 100 --duration 120
 | `--secret` | `$WEBHOOK_SECRET` | webhook signing secret |
 | `--lat`, `--lng` | `12.9716`, `77.5946` | centre point |
 | `--accept-rate` | `0.9` | probability a rider accepts an offer |
+| `--min-delivered` | `0.9` | share of the orders that must be delivered by the cutoff for the run to pass |
 
-Output: created, assigned and delivered counts, time-to-assign p50/p95/max, and
-two invariant counters: orders accepted by more than one rider, and riders whose
-concurrent accepted-undelivered count exceeded their capacity. The exit code is
-1 if either counter is non-zero or an order could not be created. Orders still
-in transit at the cutoff are reported as `INCOMPLETE` and do not fail the run.
+The run ends with one `PASS` or `FAIL` line per check, then `OK` (exit code 0) or
+`FAILED` (exit code 1). All seven checks must pass:
+
+1. every requested order was created;
+2. every order was paid (the signed webhook was accepted);
+3. every order was marked `READY`;
+4. every order was assigned to a rider;
+5. at least `--min-delivered` of the orders were delivered by the cutoff;
+6. no order was accepted by more than one rider;
+7. no rider held more accepted, undelivered orders than their capacity.
+
+So a server that takes orders but never pays, dispatches or delivers them fails
+the run. The delivery check is a share and not "all" because the last orders are
+created too late to finish their trip before the cutoff; those must still have a
+rider (check 4).
+
+Time-to-assign p50/p95/max covers every order that became ready. An order that
+never got a rider is counted with the time it had waited when the run ended, and
+the line says how many such orders there are.
+
+Run one simulation against a server at a time. Riders are not tied to a run, so
+the riders of a second run accept this run's orders, and this run then counts
+those orders as never assigned.
 
 ## Security notes
 

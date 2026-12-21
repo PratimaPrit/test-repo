@@ -73,10 +73,15 @@ export function estimate(order: Order, riderPos: Point | null, siblings: readonl
       return Math.round(Math.max(0, PREP_S - secondsSince(order.acceptedAt, nowMs)) + PICKUP_DWELL_S + direct);
     case 'READY':
     case 'PICKED_UP': {
-      if (order.riderId === null) return Math.round(ASSIGN_WAIT_S + PICKUP_DWELL_S + direct);
-      if (riderPos !== null) return routeFor(riderPos, [order, ...siblings]).etaByOrder.get(order.id) ?? null;
-      if (order.status === 'READY') return Math.round(PICKUP_DWELL_S + direct);
-      return Math.round(Math.max(MIN_TRANSIT_S, direct - secondsSince(order.pickedUpAt, nowMs)));
+      if (order.riderId === null) {
+        return Math.round(ASSIGN_WAIT_S + PICKUP_DWELL_S + direct);
+      } else if (riderPos !== null) {
+        return routeFor(riderPos, [order, ...siblings]).etaByOrder.get(order.id) ?? null;
+      } else if (order.status === 'READY') {
+        return Math.round(PICKUP_DWELL_S + direct);
+      } else {
+        return Math.round(Math.max(MIN_TRANSIT_S, direct - secondsSince(order.pickedUpAt, nowMs)));
+      }
     }
   }
 }

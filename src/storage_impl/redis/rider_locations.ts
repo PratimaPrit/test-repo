@@ -55,18 +55,18 @@ export function makeRiderLocationStore(redis: RedisConnectionPool, conf: Pick<Se
     },
 
     async pingMany(entries) {
-      if (entries.length === 0) return;
-      const ts = Date.now();
-      const pipeline = redis.pipeline().geoAdd(GEO_KEY, entries.map(({ id, point }) => ({ member: id, point })));
-      for (const { id } of entries) pipeline.sortedSetAdd(SEEN_KEY, ts, id);
-      await pipeline.exec();
+      if (entries.length > 0) {
+        const ts = Date.now();
+        const pipeline = redis.pipeline().geoAdd(GEO_KEY, entries.map(({ id, point }) => ({ member: id, point })));
+        for (const { id } of entries) pipeline.sortedSetAdd(SEEN_KEY, ts, id);
+        await pipeline.exec();
+      }
     },
 
     // Freshness is decided here, at read time, so correctness never depends on the offline sweeper having run.
     async nearby(center, radiusM, count) {
       const found = await redis.geoSearchByRadius(GEO_KEY, center, radiusM, count);
-      if (found.length === 0) return { riders: [], truncated: false };
-      const seen = await redis.sortedSetScores(SEEN_KEY, found.map((entry) => entry.member));
+      const seen = found.length === 0 ? [] : await redis.sortedSetScores(SEEN_KEY, found.map((entry) => entry.member));
       const cutoff = staleBefore();
       const riders = found
         .filter((_, index) => (seen[index] ?? 0) >= cutoff)

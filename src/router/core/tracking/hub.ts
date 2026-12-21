@@ -71,19 +71,23 @@ export function makeHub(state: HubState): TrackingHub {
   const offlineAfterMs = state.conf.RIDER_OFFLINE_AFTER_MS;
 
   function reindex(orderId: OrderId, before: RiderId | null | undefined, after: RiderId | null) {
-    if (before === after) return;
-    if (before) ordersByRider.get(before)?.delete(orderId);
-    if (after) ordersByRider.set(after, (ordersByRider.get(after) ?? new Set()).add(orderId));
+    if (before !== after) {
+      if (before) ordersByRider.get(before)?.delete(orderId);
+      if (after) ordersByRider.set(after, (ordersByRider.get(after) ?? new Set()).add(orderId));
+    }
   }
 
   // Messages are only notifications: state is always re-read, so duplicates and reordering are harmless.
   async function reload(orderId: OrderId, entry: Entry): Promise<Loaded | undefined> {
     const order = await findOrder(state.store.conn, orderId);
-    if (!order) return undefined;
-    const context = await trackingContext(state, order);
-    reindex(orderId, entry.loaded?.order.riderId, isInTerminalState(order.status) ? null : order.riderId);
-    entry.loaded = { order, ...context };
-    return entry.loaded;
+    if (order) {
+      const loaded = { order, ...(await trackingContext(state, order)) };
+      reindex(orderId, entry.loaded?.order.riderId, isInTerminalState(order.status) ? null : order.riderId);
+      entry.loaded = loaded;
+      return loaded;
+    } else {
+      return undefined;
+    }
   }
 
   function enqueue<T>(entry: Entry, task: () => Promise<T>): Promise<T> {
@@ -102,29 +106,31 @@ export function makeHub(state: HubState): TrackingHub {
       unsubscribe = await subscribeTracking(state.redis.subscriber, {
         onOrderSignal(orderId, signal) {
           const entry = entries.get(orderId);
-          if (!entry) return;
-          void enqueue(entry, async () => {
-            const loaded = await reload(orderId, entry);
-            if (loaded) emit(entry, toEvent(signal.type, loaded, offlineAfterMs), isInTerminalState(loaded.order.status));
-          });
+          if (entry) {
+            void enqueue(entry, async () => {
+              const loaded = await reload(orderId, entry);
+              if (loaded) emit(entry, toEvent(signal.type, loaded, offlineAfterMs), isInTerminalState(loaded.order.status));
+            });
+          }
         },
         onRiderLocation(riderId, at) {
           for (const orderId of ordersByRider.get(riderId) ?? []) {
             const entry = entries.get(orderId);
-            if (!entry?.loaded) continue;
-            entry.loaded.riderPos = at;
-            const event = toEvent('location', entry.loaded, offlineAfterMs);
-            const jumped = event.eta_seconds !== null && entry.lastEta != null && event.eta_seconds > entry.lastEta + ETA_JUMP_S;
-            if (!jumped) {
-              emit(entry, event, false);
-              continue;
+            if (entry?.loaded) {
+              entry.loaded.riderPos = at;
+              const event = toEvent('location', entry.loaded, offlineAfterMs);
+              const jumped = event.eta_seconds !== null && entry.lastEta != null && event.eta_seconds > entry.lastEta + ETA_JUMP_S;
+              if (jumped) {
+                // A ping travels faster than a status change, so it can be measured against a status that is already
+                // out of date. Before telling anyone their delivery got later, the order is read again.
+                void enqueue(entry, async () => {
+                  const loaded = await reload(orderId, entry);
+                  if (loaded) emit(entry, toEvent('location', loaded, offlineAfterMs), isInTerminalState(loaded.order.status));
+                });
+              } else {
+                emit(entry, event, false);
+              }
             }
-            // A ping travels faster than a status change, so it can be measured against a status that is already
-            // out of date. Before telling anyone their delivery got later, the order is read again.
-            void enqueue(entry, async () => {
-              const loaded = await reload(orderId, entry);
-              if (loaded) emit(entry, toEvent('location', loaded, offlineAfterMs), isInTerminalState(loaded.order.status));
-            });
           }
         },
       });
@@ -148,22 +154,25 @@ export function makeHub(state: HubState): TrackingHub {
       entry.listeners.add(listener);
       streams += 1;
       return () => {
-        if (!entry.listeners.delete(listener)) return;
-        streams -= 1;
-        if (entry.listeners.size > 0) return;
-        entries.delete(orderId);
-        reindex(orderId, entry.loaded?.order.riderId, null);
+        if (entry.listeners.delete(listener)) {
+          streams -= 1;
+          if (entry.listeners.size === 0) {
+            entries.delete(orderId);
+            reindex(orderId, entry.loaded?.order.riderId, null);
+          }
+        }
       };
     },
 
     // Call after subscribe(): queued behind any signal already in flight, so nothing is missed in between.
     snapshot(orderId) {
       const entry = entries.get(orderId);
-      if (!entry) return Promise.resolve(undefined);
-      return enqueue(entry, async () => {
-        const loaded = await reload(orderId, entry);
-        return loaded && toEvent('snapshot', loaded, offlineAfterMs);
-      });
+      return entry
+        ? enqueue(entry, async () => {
+            const loaded = await reload(orderId, entry);
+            return loaded && toEvent('snapshot', loaded, offlineAfterMs);
+          })
+        : Promise.resolve(undefined);
     },
 
     get streams() {

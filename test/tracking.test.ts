@@ -175,7 +175,8 @@ describe('a tracking stream while nothing else is happening', () => {
     const order = await t.paidReadyOrder(a.customers[0], a.restaurants[0]);
     const offered = async (rider: (typeof a.riders)[number]) => (await t.offers(rider)).some((offer) => offer.order_id === order.id);
     const first = await waitFor(async () => {
-      for (const rider of a.riders) if (await offered(rider)) return rider;
+      const holds = await Promise.all(a.riders.map(offered));
+      return a.riders.find((_, index) => holds[index]);
     });
     const second = a.riders.find((rider) => rider.id !== first.id)!;
     const url = `${base}/api/orders/${order.id}/track`;

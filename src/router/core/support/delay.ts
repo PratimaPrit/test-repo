@@ -49,8 +49,7 @@ function blame(stage: Stage, order: Order, expiredOffers: number): DelayReason {
     case 'prep':
       return 'RESTAURANT_PREP_SLOW';
     case 'assignment':
-      if ((order.surgeRatio ?? 0) >= HIGH_DEMAND_RATIO) return 'HIGH_DEMAND';
-      return expiredOffers > 0 ? 'RIDER_UNRESPONSIVE' : 'NO_RIDER_AVAILABLE';
+      return (order.surgeRatio ?? 0) >= HIGH_DEMAND_RATIO ? 'HIGH_DEMAND' : expiredOffers > 0 ? 'RIDER_UNRESPONSIVE' : 'NO_RIDER_AVAILABLE';
     case 'pickup':
       return 'RIDER_PICKUP_DELAY';
     case 'transit':

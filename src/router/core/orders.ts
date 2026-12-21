@@ -32,12 +32,14 @@ const PROMISE_BASE_S = 900 + 120 + 300;
 const notFound = () => new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
 
 function canonical(value: unknown): string {
-  if (Array.isArray(value)) return `[${value.map(canonical).join(',')}]`;
-  if (value !== null && typeof value === 'object') {
+  if (Array.isArray(value)) {
+    return `[${value.map(canonical).join(',')}]`;
+  } else if (value !== null && typeof value === 'object') {
     const entries = Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1));
     return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${canonical(v)}`).join(',')}}`;
+  } else {
+    return JSON.stringify(value) ?? 'null';
   }
-  return JSON.stringify(value) ?? 'null';
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -101,14 +103,16 @@ export async function createOrder(
     }
     return order;
   });
-  if (inserted) return { order: inserted, replayed: false };
-
-  // ON CONFLICT DO NOTHING waited for the concurrent insert to commit, so the winner's row is visible now
-  const existing = await findOrderByIdempotencyKey(conn, customer.id, idempotencyKey);
-  if (existing?.requestHash !== requestHash) {
-    throw new ApiErrorResponse('IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used with a different request');
+  if (inserted) {
+    return { order: inserted, replayed: false };
+  } else {
+    // ON CONFLICT DO NOTHING waited for the concurrent insert to commit, so the winner's row is visible now
+    const existing = await findOrderByIdempotencyKey(conn, customer.id, idempotencyKey);
+    if (existing?.requestHash !== requestHash) {
+      throw new ApiErrorResponse('IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used with a different request');
+    }
+    return { order: existing, replayed: true };
   }
-  return { order: existing, replayed: true };
 }
 
 async function storedLocation(state: Pick<AppState, 'store'>, userId: UserId): Promise<Point> {
@@ -125,12 +129,15 @@ export interface TrackingContext {
 }
 
 export async function trackingContext(state: Pick<AppState, 'store' | 'locations'>, order: Order): Promise<TrackingContext> {
-  if (order.riderId === null || isInTerminalState(order.status)) return { riderPos: null, siblings: [] };
-  const [riderPos, active] = await Promise.all([
-    state.locations.position(order.riderId),
-    findActiveOrdersOfRider(state.store.conn, order.riderId),
-  ]);
-  return { riderPos, siblings: active.filter((other) => other.id !== order.id) };
+  if (order.riderId === null || isInTerminalState(order.status)) {
+    return { riderPos: null, siblings: [] };
+  } else {
+    const [riderPos, active] = await Promise.all([
+      state.locations.position(order.riderId),
+      findActiveOrdersOfRider(state.store.conn, order.riderId),
+    ]);
+    return { riderPos, siblings: active.filter((other) => other.id !== order.id) };
+  }
 }
 
 export async function viewOf(state: Pick<AppState, 'store' | 'locations'>, order: Order): Promise<OrderView> {
@@ -187,8 +194,7 @@ export async function mayKeepTracking(
   orderId: OrderId,
   assignedTo: RiderId | null,
 ): Promise<boolean> {
-  if (actor.role !== 'rider' || assignedTo === actor.id) return true;
-  return assignedTo === null && hasPendingOffer(state.store.conn, orderId, actor.id);
+  return actor.role !== 'rider' || assignedTo === actor.id || (assignedTo === null && hasPendingOffer(state.store.conn, orderId, actor.id));
 }
 
 // Caller holds the order row lock and has established that `target` is legal for `actor`.

@@ -96,6 +96,29 @@ export function makeTools(state: Pick<AppState, 'store' | 'locations'>, caller: 
     return order && (caller.role === 'admin' || order.customerId === caller.id) ? order : undefined;
   }
 
+  async function statusOf(order: Order) {
+    const { riderPos, siblings } = await trackingContext(state, order);
+    const etaSeconds = estimate(order, riderPos, siblings, Date.now());
+    const nextStop = order.status === 'READY' ? order.pickup : order.dropoff;
+    return {
+      order_id: order.id,
+      status: order.status,
+      payment_status: order.paymentStatus,
+      placed_at: order.createdAt.toISOString(),
+      accepted_at: isoOrNull(order.acceptedAt),
+      ready_at: isoOrNull(order.readyAt),
+      assigned_at: isoOrNull(order.assignedAt),
+      picked_up_at: isoOrNull(order.pickedUpAt),
+      delivered_at: isoOrNull(order.deliveredAt),
+      cancelled_at: isoOrNull(order.cancelledAt),
+      rider_assigned: order.riderId !== null,
+      rider_distance_m: riderPos && Math.round(haversine(riderPos, nextStop)),
+      eta_seconds: etaSeconds,
+      eta_at: etaAt(etaSeconds),
+      promised_at: order.promisedAt.toISOString(),
+    };
+  }
+
   async function recorded<T>(name: ToolName, input: ToolCall['input'], run: () => Promise<T>): Promise<T> {
     const output = await run();
     calls.push({ name, input, output });
@@ -108,35 +131,13 @@ export function makeTools(state: Pick<AppState, 'store' | 'locations'>, caller: 
     getOrderStatus: (orderId) =>
       recorded('get_order_status', { order_id: orderId }, async () => {
         const order = await owned(orderId);
-        if (!order) return NOT_FOUND;
-        const { riderPos, siblings } = await trackingContext(state, order);
-        const etaSeconds = estimate(order, riderPos, siblings, Date.now());
-        const nextStop = order.status === 'READY' ? order.pickup : order.dropoff;
-        return {
-          order_id: order.id,
-          status: order.status,
-          payment_status: order.paymentStatus,
-          placed_at: order.createdAt.toISOString(),
-          accepted_at: isoOrNull(order.acceptedAt),
-          ready_at: isoOrNull(order.readyAt),
-          assigned_at: isoOrNull(order.assignedAt),
-          picked_up_at: isoOrNull(order.pickedUpAt),
-          delivered_at: isoOrNull(order.deliveredAt),
-          cancelled_at: isoOrNull(order.cancelledAt),
-          rider_assigned: order.riderId !== null,
-          rider_distance_m: riderPos && Math.round(haversine(riderPos, nextStop)),
-          eta_seconds: etaSeconds,
-          eta_at: etaAt(etaSeconds),
-          promised_at: order.promisedAt.toISOString(),
-        };
+        return order ? statusOf(order) : NOT_FOUND;
       }),
 
     getDelayAnalysis: (orderId) =>
       recorded('get_delay_analysis', { order_id: orderId }, async () => {
         const order = await owned(orderId);
-        if (!order) return NOT_FOUND;
-        const expired = await countExpiredOffers(conn, [order.id]);
-        return classifyDelay(order, expired.get(order.id) ?? 0, new Date());
+        return order ? classifyDelay(order, (await countExpiredOffers(conn, [order.id])).get(order.id) ?? 0, new Date()) : NOT_FOUND;
       }),
 
     listMyOrders: () =>
@@ -149,11 +150,17 @@ export function makeTools(state: Pick<AppState, 'store' | 'locations'>, caller: 
       })),
 
     async invoke(name, input) {
-      if (name === 'list_my_orders' && Value.Check(NoInput, input)) return tools.listMyOrders();
-      if (!Value.Check(OrderInput, input)) return NOT_FOUND;
-      if (name === 'get_order_status') return tools.getOrderStatus(input.order_id);
-      if (name === 'get_delay_analysis') return tools.getDelayAnalysis(input.order_id);
-      return { error: 'UNKNOWN_TOOL' } satisfies ToolError;
+      if (name === 'list_my_orders' && Value.Check(NoInput, input)) {
+        return tools.listMyOrders();
+      } else if (!Value.Check(OrderInput, input)) {
+        return NOT_FOUND;
+      } else if (name === 'get_order_status') {
+        return tools.getOrderStatus(input.order_id);
+      } else if (name === 'get_delay_analysis') {
+        return tools.getDelayAnalysis(input.order_id);
+      } else {
+        return { error: 'UNKNOWN_TOOL' } satisfies ToolError;
+      }
     },
   };
   return tools;

@@ -83,6 +83,7 @@ const { values: argv } = parseArgs({
     lat: { type: 'string', default: '12.9716' },
     lng: { type: 'string', default: '77.5946' },
     'accept-rate': { type: 'string', default: '0.9' },
+    'min-delivered': { type: 'string', default: '0.9' },
   },
 });
 
@@ -103,13 +104,14 @@ const secret = argv.secret ?? process.env.WEBHOOK_SECRET;
 if (!secret) fail('webhook secret missing: pass --secret or set WEBHOOK_SECRET');
 
 const base = argv.base.replace(/\/+$/, '');
-const nOrders = num('orders', 0, 1_000_000, true);
+const nOrders = num('orders', 1, 1_000_000, true);
 const nRiders = num('riders', 0, 1000, true);
 const nRestaurants = num('restaurants', 1, 1000, true);
 const nCustomers = num('customers', 1, 1000, true);
 const durationS = num('duration', 0, 86_400);
 const near: Point = { lat: num('lat', -90, 90), lng: num('lng', -180, 180) };
 const acceptRate = num('accept-rate', 0, 1);
+const minDelivered = num('min-delivered', 0, 1);
 
 const PING_EVERY_TICKS = 5;
 const STEP_M = 400;
@@ -129,9 +131,7 @@ function haversine(a: Point, b: Point): number {
 }
 
 function moveToward(from: Point, to: Point, metres: number): Point {
-  const d = haversine(from, to);
-  if (d <= metres) return { lat: to.lat, lng: to.lng };
-  const f = metres / d;
+  const f = Math.min(1, metres / haversine(from, to));
   return { lat: from.lat + (to.lat - from.lat) * f, lng: from.lng + (to.lng - from.lng) * f };
 }
 
@@ -152,63 +152,60 @@ const shutdown = new AbortController();
 const sleepers = new Map<NodeJS.Timeout, () => void>();
 
 function sleep(ms: number): Promise<void> {
-  if (stopped) return Promise.resolve();
-  return new Promise((resolve) => {
-    const timer = setTimeout(() => {
-      sleepers.delete(timer);
-      resolve();
-    }, ms);
-    sleepers.set(timer, resolve);
-  });
+  return stopped
+    ? Promise.resolve()
+    : new Promise((resolve) => {
+        const timer = setTimeout(() => {
+          sleepers.delete(timer);
+          resolve();
+        }, ms);
+        sleepers.set(timer, resolve);
+      });
 }
 
 const httpErrors = new Map<string, number>();
 const countError = (key: string): void => void httpErrors.set(key, (httpErrors.get(key) ?? 0) + 1);
 
+function parseJson(text: string): unknown {
+  try {
+    return text ? JSON.parse(text) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function attempt(init: RequestInit, path: string, tolerate: readonly number[]): Promise<Res & { retryAfterS: number }> {
+  try {
+    const res = await fetch(base + path, { ...init, signal: AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), shutdown.signal]) });
+    const body = parseJson(await res.text());
+    const after = Number(res.headers.get('retry-after'));
+    if (!res.ok && !tolerate.includes(res.status)) countError(String(res.status));
+    return { status: res.status, ok: res.ok, body, retryAfterS: Number.isFinite(after) && after > 0 ? Math.min(after, 60) : 1 };
+  } catch {
+    if (!stopped) countError('network');
+    return { status: 0, ok: false, body: null, retryAfterS: 0 };
+  }
+}
+
 async function call(method: 'GET' | 'POST', path: string, opts: CallOpts = {}): Promise<Res> {
   const headers: Record<string, string> = { ...opts.headers };
   if (opts.token) headers.authorization = `Bearer ${opts.token}`;
-  const payload = opts.raw ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body));
-  if (payload !== undefined) headers['content-type'] = 'application/json';
+  const body = opts.raw ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body));
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  const init = { method, headers, body };
+  const tolerate = opts.tolerate ?? [];
 
-  for (let attempt = 0; ; attempt++) {
-    let res: Response;
-    let body: unknown = null;
-    try {
-      res = await fetch(base + path, {
-        method,
-        headers,
-        body: payload,
-        signal: AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), shutdown.signal]),
-      });
-      const text = await res.text();
-      try {
-        body = text ? JSON.parse(text) : null;
-      } catch {
-        body = null;
-      }
-    } catch {
-      if (!stopped) countError('network');
-      return { status: 0, ok: false, body: null };
-    }
-    if (res.status === 429) {
-      countError('429');
-      if (opts.retry429 && attempt < MAX_429_RETRIES && !stopped) {
-        const after = Number(res.headers.get('retry-after'));
-        await sleep((Number.isFinite(after) && after > 0 ? Math.min(after, 60) : 1) * 1000);
-        if (!stopped) continue;
-      }
-      return { status: 429, ok: false, body };
-    }
-    if (!res.ok && !opts.tolerate?.includes(res.status)) countError(String(res.status));
-    return { status: res.status, ok: res.ok, body };
+  let res = await attempt(init, path, tolerate);
+  for (let retries = 0; res.status === 429 && opts.retry429 === true && retries < MAX_429_RETRIES && !stopped; retries++) {
+    await sleep(res.retryAfterS * 1000);
+    if (!stopped) res = await attempt(init, path, tolerate);
   }
+  return res;
 }
 
 const orders = new Map<string, OrderRec>();
 const acceptedBy = new Map<string, Set<string>>();
 const overCapacityRiders = new Set<string>();
-const assignMs: number[] = [];
 let paid = 0;
 let ready = 0;
 let delivered = 0;
@@ -236,8 +233,10 @@ async function orderFlow(actors: ActorsResponse): Promise<void> {
     body: { restaurant_id: restaurant.id, items: [{ name: 'Item', quantity: randInt(1, 3), price: randInt(50, 300) }] },
     retry429: true,
   });
-  if (!created.ok) return;
-  const order = created.body as OrderBody;
+  if (created.ok) await payAndPrepare(restaurant, created.body as OrderBody);
+}
+
+async function payAndPrepare(restaurant: ActorsResponse['restaurants'][number], order: OrderBody): Promise<void> {
   const rec: OrderRec = { createdAt: Date.now() };
   orders.set(order.id, rec);
 
@@ -252,20 +251,18 @@ async function orderFlow(actors: ActorsResponse): Promise<void> {
     headers: { 'x-signature': signWebhook(raw) },
     retry429: true,
   });
-  if (!payment.ok) return;
-  rec.paidAt = Date.now();
-  paid++;
-
-  await sleep(1000 + Math.random() * 4000);
-  if (stopped) return;
-  const res = await call('POST', `/api/orders/${order.id}/status`, {
-    token: restaurant.token,
-    body: { status: 'READY' },
-    retry429: true,
-  });
-  if (!res.ok) return;
-  rec.readyAt ??= Date.now();
-  ready++;
+  if (payment.ok) {
+    rec.paidAt = Date.now();
+    paid++;
+    await sleep(1000 + Math.random() * 4000);
+    const res = stopped
+      ? undefined
+      : await call('POST', `/api/orders/${order.id}/status`, { token: restaurant.token, body: { status: 'READY' }, retry429: true });
+    if (res?.ok) {
+      rec.readyAt ??= Date.now();
+      ready++;
+    }
+  }
 }
 
 async function ping(rider: Rider): Promise<void> {
@@ -274,26 +271,26 @@ async function ping(rider: Rider): Promise<void> {
 
 async function pollOffers(rider: Rider): Promise<void> {
   const res = await call('GET', `/api/riders/${rider.id}/offers`, { token: rider.token });
-  if (!res.ok) return;
-  const offers = (res.body as { offers?: OfferBody[] } | null)?.offers ?? [];
+  const offers = res.ok ? ((res.body as { offers?: OfferBody[] } | null)?.offers ?? []) : [];
   for (const offer of offers) {
-    if (stopped) return;
-    if (rider.decided.has(offer.offer_id)) continue;
-    rider.decided.add(offer.offer_id);
-    if (Math.random() >= acceptRate) continue;
+    if (!stopped && !rider.decided.has(offer.offer_id)) {
+      rider.decided.add(offer.offer_id);
+      if (Math.random() < acceptRate) await acceptOffer(rider, offer);
+    }
+  }
+}
 
-    const accept = await call('POST', `/api/riders/${rider.id}/offers/${offer.offer_id}/accept`, {
-      token: rider.token,
-      tolerate: [409],
-    });
-    if (accept.status !== 200) continue;
+async function acceptOffer(rider: Rider, offer: OfferBody): Promise<void> {
+  const accept = await call('POST', `/api/riders/${rider.id}/offers/${offer.offer_id}/accept`, {
+    token: rider.token,
+    tolerate: [409],
+  });
+  if (accept.status === 200) {
     const now = Date.now();
     const body = accept.body as AcceptBody | null;
     const orderId = body?.order_id ?? offer.order_id;
 
-    let by = acceptedBy.get(orderId);
-    if (!by) acceptedBy.set(orderId, (by = new Set()));
-    by.add(rider.id);
+    acceptedBy.set(orderId, (acceptedBy.get(orderId) ?? new Set()).add(rider.id));
     if (++rider.held > rider.capacity) overCapacityRiders.add(rider.id);
 
     const rec = orders.get(orderId);
@@ -301,7 +298,6 @@ async function pollOffers(rider: Rider): Promise<void> {
       rec.assignedAt = now;
       // The accept can land before the READY response is processed locally; fall back to now.
       rec.readyAt ??= now;
-      assignMs.push(Math.max(0, now - rec.readyAt));
     }
 
     const pickup = offer.pickup ?? body?.order?.pickup;
@@ -311,18 +307,13 @@ async function pollOffers(rider: Rider): Promise<void> {
 }
 
 function nearestStop(rider: Rider, pickedUp: boolean): Point | undefined {
-  let best: Point | undefined;
-  let bestD = Infinity;
-  for (const job of rider.jobs.values()) {
-    if (job.pickedUp !== pickedUp) continue;
-    const stop = pickedUp ? job.dropoff : job.pickup;
-    const d = haversine(rider.pos, stop);
-    if (d < bestD) {
-      bestD = d;
-      best = stop;
-    }
-  }
-  return best;
+  return [...rider.jobs.values()]
+    .filter((job) => job.pickedUp === pickedUp)
+    .map((job) => (pickedUp ? job.dropoff : job.pickup))
+    .reduce<Point | undefined>(
+      (best, stop) => (best === undefined || haversine(rider.pos, stop) < haversine(rider.pos, best) ? stop : best),
+      undefined,
+    );
 }
 
 async function postRiderStatus(rider: Rider, job: Job, status: 'PICKED_UP' | 'DELIVERED'): Promise<void> {
@@ -331,11 +322,9 @@ async function postRiderStatus(rider: Rider, job: Job, status: 'PICKED_UP' | 'DE
     body: { status },
     retry429: true,
   });
-  if (res.ok) {
-    if (status === 'PICKED_UP') {
-      job.pickedUp = true;
-      return;
-    }
+  if (res.ok && status === 'PICKED_UP') {
+    job.pickedUp = true;
+  } else if (res.ok) {
     rider.jobs.delete(job.orderId);
     rider.held--;
     const rec = orders.get(job.orderId);
@@ -344,10 +333,8 @@ async function postRiderStatus(rider: Rider, job: Job, status: 'PICKED_UP' | 'DE
       delivered++;
       checkDone();
     }
-    return;
-  }
-  // A 4xx other than 429 is final (order cancelled or reassigned); anything else is retried on the next ping.
-  if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+  } else if (res.status >= 400 && res.status < 500 && res.status !== 429) {
+    // A 4xx other than 429 is final (order cancelled or reassigned); anything else is retried on the next ping.
     rider.jobs.delete(job.orderId);
     rider.held--;
   }
@@ -358,32 +345,27 @@ async function moveAndServe(rider: Rider): Promise<void> {
   rider.pos = target ? moveToward(rider.pos, target, STEP_M) : randomPointNear(rider.pos, STEP_M);
   await ping(rider);
   for (const job of [...rider.jobs.values()]) {
-    if (stopped) return;
-    if (!job.pickedUp && haversine(rider.pos, job.pickup) <= ARRIVE_M) await postRiderStatus(rider, job, 'PICKED_UP');
+    if (!stopped && !job.pickedUp && haversine(rider.pos, job.pickup) <= ARRIVE_M) await postRiderStatus(rider, job, 'PICKED_UP');
   }
   for (const job of [...rider.jobs.values()]) {
-    if (stopped) return;
-    if (job.pickedUp && haversine(rider.pos, job.dropoff) <= ARRIVE_M) await postRiderStatus(rider, job, 'DELIVERED');
+    if (!stopped && job.pickedUp && haversine(rider.pos, job.dropoff) <= ARRIVE_M) await postRiderStatus(rider, job, 'DELIVERED');
   }
 }
 
 async function riderLoop(rider: Rider): Promise<void> {
   await sleep(Math.random() * 1000);
-  if (stopped) return;
-  await ping(rider);
+  if (!stopped) await ping(rider);
   const start = Date.now();
   const phase = randInt(0, PING_EVERY_TICKS - 1);
   for (let tick = 1; !stopped; tick++) {
     await sleep(Math.max(0, start + tick * 1000 - Date.now()));
-    if (stopped) return;
-    await pollOffers(rider);
+    if (!stopped) await pollOffers(rider);
     if ((tick + phase) % PING_EVERY_TICKS === 0 && !stopped) await moveAndServe(rider);
   }
 }
 
 function percentile(sorted: readonly number[], p: number): number | null {
-  if (sorted.length === 0) return null;
-  return sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)] as number;
+  return sorted.length === 0 ? null : (sorted[Math.max(0, Math.ceil(p * sorted.length) - 1)] as number);
 }
 
 async function main(): Promise<number> {
@@ -429,13 +411,12 @@ async function main(): Promise<number> {
 
   const riderLoops = riders.map((r) => riderLoop(r).catch((err: unknown) => console.error('rider loop failed', err)));
 
-  const intervalMs = nOrders > 0 ? (durationS * 1000) / nOrders : 0;
+  const intervalMs = (durationS * 1000) / nOrders;
   const flows: Promise<void>[] = [];
   const creator = (async () => {
     for (let i = 0; i < nOrders && !stopped; i++) {
       await sleep(Math.max(0, started + i * intervalMs - Date.now()));
-      if (stopped) break;
-      flows.push(orderFlow(actors).catch((err: unknown) => console.error('order flow failed', err)));
+      if (!stopped) flows.push(orderFlow(actors).catch((err: unknown) => console.error('order flow failed', err)));
     }
     await Promise.all(flows);
     creationDone = true;
@@ -460,12 +441,16 @@ async function main(): Promise<number> {
   sleepers.clear();
   await Promise.all([creator, ...riderLoops]);
 
-  let doubleAssigned = 0;
-  for (const by of acceptedBy.values()) if (by.size > 1) doubleAssigned++;
-  const sorted = assignMs.slice().sort((a, b) => a - b);
+  const endedAt = Date.now();
+  const assigned = assignedCount();
+  const doubleAssigned = [...acceptedBy.values()].filter((by) => by.size > 1).length;
+  // Every order that became ready is counted. One that never got a rider counts with the time it has waited so far,
+  // so a dispatcher that assigns only the easy orders cannot report a good percentile.
+  const readyOrders = [...orders.values()].filter((rec) => rec.readyAt !== undefined);
+  const neverAssigned = readyOrders.filter((rec) => rec.assignedAt === undefined).length;
+  const sorted = readyOrders.map((rec) => Math.max(0, (rec.assignedAt ?? endedAt) - (rec.readyAt as number))).sort((a, b) => a - b);
   const ms = (v: number | null): string => (v === null ? 'n/a' : `${Math.round(v)} ms`);
   const errorLines = [...httpErrors.entries()].sort(([a], [b]) => a.localeCompare(b));
-  const allDelivered = delivered === nOrders;
 
   console.log('\n=== Tomato Live simulation report ===');
   console.log(`actors            riders=${riders.length} restaurants=${actors.restaurants.length} customers=${actors.customers.length}`);
@@ -473,25 +458,34 @@ async function main(): Promise<number> {
   console.log(`orders created    ${orders.size}`);
   console.log(`orders paid       ${paid}`);
   console.log(`orders ready      ${ready}`);
-  console.log(`orders assigned   ${assignedCount()}`);
+  console.log(`orders assigned   ${assigned}`);
   console.log(`orders delivered  ${delivered}`);
-  console.log(`time-to-assign    p50=${ms(percentile(sorted, 0.5))} p95=${ms(percentile(sorted, 0.95))} max=${ms(sorted.at(-1) ?? null)}`);
+  console.log(
+    `time-to-assign    p50=${ms(percentile(sorted, 0.5))} p95=${ms(percentile(sorted, 0.95))} max=${ms(sorted.at(-1) ?? null)} ` +
+      `over ${sorted.length} ready orders` +
+      (neverAssigned > 0 ? ` (${neverAssigned} never assigned, counted at their wait so far)` : ''),
+  );
   console.log(`http errors       ${errorLines.length === 0 ? 'none' : errorLines.map(([k, v]) => `${k}=${v}`).join(' ')}`);
-  console.log(`invariant: orders accepted by more than one rider  ${doubleAssigned}`);
-  console.log(`invariant: riders over capacity                    ${overCapacityRiders.size}`);
   console.log(`wall time         ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 
-  // The exit code reports correctness, not speed: an order still on the road at the cutoff is not a failure,
-  // an order that could not be created is.
-  const invariantBroken = doubleAssigned > 0 || overCapacityRiders.size > 0;
-  const creationFailed = orders.size < nOrders;
-  if (invariantBroken) console.log('FAIL: invariant violated');
-  if (creationFailed) console.log(`FAIL: only ${orders.size}/${nOrders} orders were created (${delivered} delivered)`);
-  else if (timedOut && !allDelivered) {
-    console.log(`INCOMPLETE: cutoff of ${durationS + 90} s reached with ${delivered}/${nOrders} delivered, ${assignedCount() - delivered} still in transit`);
-  }
-  if (!invariantBroken && allDelivered) console.log('OK');
-  return invariantBroken || creationFailed ? 1 : 0;
+  // The run passes only if the whole pipeline worked: every order was created, paid, made ready and given a rider,
+  // nothing was assigned twice, and enough orders were delivered. Orders still on the road at the cutoff are allowed
+  // up to the --min-delivered share, because the last ones are created too late to finish their trip.
+  const needed = Math.ceil(minDelivered * nOrders);
+  const gates: (readonly [string, boolean])[] = [
+    [`created ${orders.size}/${nOrders}`, orders.size === nOrders],
+    [`paid ${paid}/${nOrders}`, paid === nOrders],
+    [`marked ready ${ready}/${nOrders}`, ready === nOrders],
+    [`assigned to a rider ${assigned}/${nOrders}`, assigned === nOrders],
+    [`delivered ${delivered}/${nOrders} (at least ${needed} needed)`, delivered >= needed],
+    [`orders accepted by more than one rider: ${doubleAssigned}`, doubleAssigned === 0],
+    [`riders over capacity: ${overCapacityRiders.size}`, overCapacityRiders.size === 0],
+  ];
+  for (const [label, ok] of gates) console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`);
+  if (timedOut) console.log(`cutoff of ${durationS + 90} s reached with ${assigned - delivered} orders still with a rider`);
+  const passed = gates.every(([, ok]) => ok);
+  console.log(passed ? 'OK' : 'FAILED');
+  return passed ? 0 : 1;
 }
 
 main().then(

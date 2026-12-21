@@ -57,7 +57,8 @@ export function makeLlm(config: LlmConfig, log: FastifyBaseLogger): SupportLlm {
     // One deadline for the whole conversation, however many rounds it takes: the customer waits at most this long
     // before the rules path answers instead.
     const deadline = AbortSignal.timeout(config.LLM_TIMEOUT_MS);
-    for (let round = 0; round < MAX_ROUNDS; round++) {
+    let pending = true;
+    for (let round = 0; pending && round < MAX_ROUNDS; round++) {
       const reply = await client.messages.create(
         {
           model: config.ANTHROPIC_MODEL,
@@ -71,40 +72,43 @@ export function makeLlm(config: LlmConfig, log: FastifyBaseLogger): SupportLlm {
         { signal: deadline },
       );
       const requested = reply.content.filter((block): block is Anthropic.ToolUseBlock => block.type === 'tool_use');
-      if (requested.length === 0) return;
-      const results = await Promise.all(
-        requested.map(async (use): Promise<Anthropic.ToolResultBlockParam> => ({
-          type: 'tool_result',
-          tool_use_id: use.id,
-          content: JSON.stringify(await tools.invoke(use.name, use.input)),
-        })),
-      );
-      messages.push({ role: 'assistant', content: reply.content }, { role: 'user', content: results });
+      pending = requested.length > 0;
+      if (pending) {
+        const results = await Promise.all(
+          requested.map(async (use): Promise<Anthropic.ToolResultBlockParam> => ({
+            type: 'tool_result',
+            tool_use_id: use.id,
+            content: JSON.stringify(await tools.invoke(use.name, use.input)),
+          })),
+        );
+        messages.push({ role: 'assistant', content: reply.content }, { role: 'user', content: results });
+      }
     }
-    throw new Error('LLM tool loop did not finish');
+    if (pending) throw new Error('LLM tool loop did not finish');
+  }
+
+  async function attempt(request: LlmRequest): Promise<boolean> {
+    try {
+      await converse(request);
+      failures = 0;
+      return true;
+    } catch (err) {
+      const refused = err instanceof Anthropic.APIError ? REFUSALS[err.status ?? 0] : undefined;
+      if (refused !== undefined) {
+        log.error({ err, model: config.ANTHROPIC_MODEL }, 'support_llm_misconfigured');
+        throw new ApiErrorResponse('SERVICE_UNAVAILABLE', refused);
+      }
+      failures += 1;
+      if (failures >= BREAKER_THRESHOLD) {
+        openUntil = Date.now() + BREAKER_OPEN_MS;
+        failures = 0;
+      }
+      log.warn({ err, breakerOpen: Date.now() < openUntil }, 'support_llm_failed');
+      return false;
+    }
   }
 
   return {
-    async consult(request) {
-      if (Date.now() < openUntil) return false;
-      try {
-        await converse(request);
-        failures = 0;
-        return true;
-      } catch (err) {
-        const refused = err instanceof Anthropic.APIError ? REFUSALS[err.status ?? 0] : undefined;
-        if (refused !== undefined) {
-          log.error({ err, model: config.ANTHROPIC_MODEL }, 'support_llm_misconfigured');
-          throw new ApiErrorResponse('SERVICE_UNAVAILABLE', refused);
-        }
-        failures += 1;
-        if (failures >= BREAKER_THRESHOLD) {
-          openUntil = Date.now() + BREAKER_OPEN_MS;
-          failures = 0;
-        }
-        log.warn({ err, breakerOpen: Date.now() < openUntil }, 'support_llm_failed');
-        return false;
-      }
-    },
+    consult: async (request) => Date.now() >= openUntil && attempt(request),
   };
 }

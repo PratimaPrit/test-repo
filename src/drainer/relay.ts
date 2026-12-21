@@ -62,11 +62,11 @@ export function makeRelay({ store, redis, queue, log }: RelayDeps): OutboxRelay 
   function drain(): Promise<void> {
     if (running) {
       again = true;
-      return running;
+    } else {
+      running = drainAll().finally(() => {
+        running = undefined;
+      });
     }
-    running = drainAll().finally(() => {
-      running = undefined;
-    });
     return running;
   }
 

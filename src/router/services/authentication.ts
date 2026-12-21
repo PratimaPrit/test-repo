@@ -95,11 +95,12 @@ export class JWTAuthRiderFromRoute<P extends Permission> extends HeaderAuth<User
 export class EvalHookAuth extends HeaderAuth<null> {
   protected prove(request: FastifyRequest, state: AuthState): null {
     const expected = state.conf.EVAL_HOOK_TOKEN;
-    if (expected === undefined) return null;
-    const given = Buffer.from(String(request.headers['x-eval-token'] ?? ''));
-    const wanted = Buffer.from(expected.expose());
-    if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) {
-      throw new ApiErrorResponse('UNAUTHENTICATED', 'A valid X-Eval-Token header is required');
+    if (expected !== undefined) {
+      const given = Buffer.from(String(request.headers['x-eval-token'] ?? ''));
+      const wanted = Buffer.from(expected.expose());
+      if (given.length !== wanted.length || !timingSafeEqual(given, wanted)) {
+        throw new ApiErrorResponse('UNAUTHENTICATED', 'A valid X-Eval-Token header is required');
+      }
     }
     return null;
   }

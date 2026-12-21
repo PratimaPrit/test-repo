@@ -24,37 +24,37 @@ function stubModel(decide: (request: ModelRequest) => ModelReply) {
       const reply = decide(request);
       if ('status' in reply) {
         res.writeHead(reply.status, { 'content-type': 'application/json' });
-        return res.end(JSON.stringify({ type: 'error', error: { type: ERROR_TYPE[reply.status], message: 'stub failure' } }));
+        res.end(JSON.stringify({ type: 'error', error: { type: ERROR_TYPE[reply.status], message: 'stub failure' } }));
+      } else {
+        const content =
+          'text' in reply
+            ? [{ type: 'text', text: reply.text }]
+            : [{ type: 'tool_use', id: `toolu_${requests.length}`, name: reply.tool, input: reply.input }];
+        const body = JSON.stringify({
+          id: `msg_${requests.length}`,
+          type: 'message',
+          role: 'assistant',
+          model: 'stub',
+          content,
+          stop_reason: 'text' in reply ? 'end_turn' : 'tool_use',
+          stop_sequence: null,
+          usage: { input_tokens: 1, output_tokens: 1 },
+        });
+        // A real delay on purpose: the deadline under test is AbortSignal.timeout cancelling a live HTTP request, which
+        // fake timers cannot drive.
+        setTimeout(() => {
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(body);
+        }, ('delayMs' in reply && reply.delayMs) || 0);
       }
-      const content =
-        'text' in reply
-          ? [{ type: 'text', text: reply.text }]
-          : [{ type: 'tool_use', id: `toolu_${requests.length}`, name: reply.tool, input: reply.input }];
-      const body = JSON.stringify({
-        id: `msg_${requests.length}`,
-        type: 'message',
-        role: 'assistant',
-        model: 'stub',
-        content,
-        stop_reason: 'text' in reply ? 'end_turn' : 'tool_use',
-        stop_sequence: null,
-        usage: { input_tokens: 1, output_tokens: 1 },
-      });
-      // A real delay on purpose: the deadline under test is AbortSignal.timeout cancelling a live HTTP request, which
-      // fake timers cannot drive.
-      setTimeout(() => {
-        res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(body);
-      }, ('delayMs' in reply && reply.delayMs) || 0);
     });
   });
   return { server, requests };
 }
 
 const toolResult = (request: ModelRequest): Record<string, unknown> | undefined => {
-  const last = request.messages.at(-1);
-  if (!last || typeof last.content === 'string') return undefined;
-  const block = last.content.find((part) => part.type === 'tool_result');
+  const content = request.messages.at(-1)?.content;
+  const block = typeof content === 'string' ? undefined : content?.find((part) => part.type === 'tool_result');
   return block?.content === undefined ? undefined : JSON.parse(block.content);
 };
 

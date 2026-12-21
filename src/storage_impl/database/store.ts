@@ -15,10 +15,7 @@ const MIGRATIONS_DIR = fileURLToPath(new URL('../../../migrations', import.meta.
 const RETRYABLE_STATES: ReadonlySet<string> = new Set(['40P01', '55P03']);
 
 export function pgErrorOf(err: unknown): pg.DatabaseError | undefined {
-  for (let e = err; e instanceof Error; e = e.cause) {
-    if (e instanceof pg.DatabaseError) return e;
-  }
-  return undefined;
+  return err instanceof pg.DatabaseError ? err : err instanceof Error ? pgErrorOf(err.cause) : undefined;
 }
 
 const outboxWriters = new WeakSet<Transaction>();

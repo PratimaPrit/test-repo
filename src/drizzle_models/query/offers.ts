@@ -108,11 +108,13 @@ export async function countPendingOffersOfRider(conn: Connection, riderId: Rider
 }
 
 export async function countExpiredOffers(conn: Connection, orderIds: readonly OrderId[]): Promise<Map<OrderId, number>> {
-  if (orderIds.length === 0) return new Map();
-  const rows = await conn
-    .select({ orderId: offers.orderId, n: count() })
-    .from(offers)
-    .where(and(inArray(offers.orderId, [...orderIds]), eq(offers.status, 'EXPIRED')))
-    .groupBy(offers.orderId);
+  const rows =
+    orderIds.length === 0
+      ? []
+      : await conn
+          .select({ orderId: offers.orderId, n: count() })
+          .from(offers)
+          .where(and(inArray(offers.orderId, [...orderIds]), eq(offers.status, 'EXPIRED')))
+          .groupBy(offers.orderId);
   return new Map(rows.map((row) => [row.orderId, row.n]));
 }

@@ -26,22 +26,22 @@ export const clamp = (value: number, min: number, max: number) => Math.min(max, 
 
 function score(order: Order, candidate: Candidate, surge: number): Ranked {
   const { riderId, distM, activeOrders, position } = candidate;
-  if (activeOrders.length === 0) return { riderId, distM, cost: distM, batchedWith: null };
-
   // batchable: an order the rider has not collected yet, from (nearly) the same place, going (nearly) the same way
   const partner = activeOrders
     .filter((a) => a.status === 'READY' && haversine(a.pickup, order.pickup) <= BATCH_PICKUP_M)
     .map((a) => ({ id: a.id, detourM: haversine(a.dropoff, order.dropoff) }))
     .filter((a) => a.detourM <= BATCH_DROPOFF_M)
     .sort((a, b) => a.detourM - b.detourM)[0];
-  if (partner) {
+  if (activeOrders.length === 0) {
+    return { riderId, distM, cost: distM, batchedWith: null };
+  } else if (partner) {
     // under surge batching is preferred over waiting for an idle rider
     const cost = (distM + DETOUR_WEIGHT * partner.detourM) / clamp(surge, 1, 3);
     return { riderId, distM, cost, batchedWith: partner.id };
+  } else {
+    const current = routeFor(position, activeOrders);
+    return { riderId, distM, cost: current.lengthM + haversine(current.end, order.pickup), batchedWith: null };
   }
-
-  const current = routeFor(position, activeOrders);
-  return { riderId, distM, cost: current.lengthM + haversine(current.end, order.pickup), batchedWith: null };
 }
 
 export function rank(order: Order, candidates: readonly Candidate[], surge: number): Ranked[] {

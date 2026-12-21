@@ -18,8 +18,10 @@ const levelOf = (ratio: number): SurgeLevel => (ratio <= 1 ? 'normal' : ratio <=
 export async function surgeAt(state: Pick<AppState, 'store' | 'redis' | 'locations'>, point: Point): Promise<SurgeResponse> {
   const cacheKey = `surge:${Math.round(point.lat / CELL_DEG)}:${Math.round(point.lng / CELL_DEG)}`;
   const cached = await state.redis.getAndDeserializeKey<SurgeResponse>(cacheKey);
-  if (cached !== undefined) return cached;
+  return cached ?? measure(state, point, cacheKey);
+}
 
+async function measure(state: Pick<AppState, 'store' | 'redis' | 'locations'>, point: Point, cacheKey: string): Promise<SurgeResponse> {
   const dLat = metresToLat(AREA_M);
   const dLng = metresToLng(AREA_M, point.lat);
   const { riders: nearby } = await state.locations.nearby(point, AREA_M, RIDER_SAMPLE);

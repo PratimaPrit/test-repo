@@ -17,8 +17,7 @@ const ABOUT_THE_ORDER =
 const LATE_QUESTION = /late|delay|long|slow|why/i;
 
 function intentOf(question: string): SupportIntent {
-  if (!ABOUT_THE_ORDER.test(question)) return 'out_of_scope';
-  return LATE_QUESTION.test(question) ? 'why_late' : 'where_is_my_order';
+  return !ABOUT_THE_ORDER.test(question) ? 'out_of_scope' : LATE_QUESTION.test(question) ? 'why_late' : 'where_is_my_order';
 }
 
 async function resolveOrder(state: SupportDeps, caller: SupportCaller, orderId: OrderId | undefined): Promise<Order | undefined> {
@@ -30,11 +29,12 @@ async function resolveOrder(state: SupportDeps, caller: SupportCaller, orderId: 
       throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
     }
     return order;
+  } else {
+    if (caller.role === 'admin') {
+      throw new ApiErrorResponse('VALIDATION_ERROR', 'order_id is required for admin callers', [{ path: 'body/order_id', message: 'is required' }]);
+    }
+    return (await findRecentOrdersOfCustomer(conn, caller.id, 1)).at(0);
   }
-  if (caller.role === 'admin') {
-    throw new ApiErrorResponse('VALIDATION_ERROR', 'order_id is required for admin callers', [{ path: 'body/order_id', message: 'is required' }]);
-  }
-  return (await findRecentOrdersOfCustomer(conn, caller.id, 1)).at(0);
 }
 
 const ran = (tools: SupportTools, name: ToolName, orderId: OrderId) =>
@@ -43,36 +43,48 @@ const ran = (tools: SupportTools, name: ToolName, orderId: OrderId) =>
 export async function ask(state: SupportDeps, caller: SupportCaller, question: string, orderId?: OrderId): Promise<SupportAskResponse> {
   const intent = intentOf(question);
   const order = await resolveOrder(state, caller, orderId);
-  if (!order) {
-    return {
-      answer: "I couldn't find any orders on your account.",
-      order_id: null,
-      status: null,
-      eta_seconds: null,
-      intent,
-      delay: null,
-      source: 'rules',
-      tool_calls: [],
-    };
-  }
+  return order
+    ? answerAbout(state, caller, question, intent, order)
+    : {
+        answer: "I couldn't find any orders on your account.",
+        order_id: null,
+        status: null,
+        eta_seconds: null,
+        intent,
+        delay: null,
+        source: 'rules',
+        tool_calls: [],
+      };
+}
 
+async function answerAbout(
+  state: SupportDeps,
+  caller: SupportCaller,
+  question: string,
+  intent: SupportIntent,
+  order: Order,
+): Promise<SupportAskResponse> {
   // The structured fields always come from these deterministic reads, never from model text.
   const facts = makeTools(state, caller);
   const [report, delay] = await Promise.all([facts.getOrderStatus(order.id), facts.getDelayAnalysis(order.id)]);
   if ('error' in report || 'error' in delay) throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
-  const answered = { order_id: order.id, status: report.status, eta_seconds: report.eta_seconds, intent, delay };
 
-  if (intent !== 'out_of_scope') {
-    // The model's part is to choose the lookups. Its own words are never used: the answer is composed below from the
-    // same facts as the structured fields, whichever path decided what to include.
-    const tools = makeTools(state, caller);
-    const consulted = await state.llm.consult({ question, orderId: order.id, tools });
-    const explained = ran(tools, 'get_delay_analysis', order.id);
-    // a lateness question is only answered through the delay lookup, never from a status alone
-    if (consulted && ran(tools, 'get_order_status', order.id) && (explained || intent !== 'why_late')) {
-      const asked: SupportIntent = explained ? 'why_late' : 'where_is_my_order';
-      return { ...answered, intent: asked, answer: composeAnswer(report, delay, asked), source: 'llm', tool_calls: [...tools.calls] };
-    }
-  }
-  return { ...answered, answer: composeAnswer(report, delay, intent), source: 'rules', tool_calls: [...facts.calls] };
+  // The model's part is to choose the lookups. Its own words are never used: the answer is composed below from the
+  // same facts as the structured fields, whichever path decided what to include.
+  const tools = makeTools(state, caller);
+  const consulted = intent !== 'out_of_scope' && (await state.llm.consult({ question, orderId: order.id, tools }));
+  const explained = ran(tools, 'get_delay_analysis', order.id);
+  // a lateness question is only answered through the delay lookup, never from a status alone
+  const routed = consulted && ran(tools, 'get_order_status', order.id) && (explained || intent !== 'why_late');
+  const asked: SupportIntent = !routed ? intent : explained ? 'why_late' : 'where_is_my_order';
+  return {
+    order_id: order.id,
+    status: report.status,
+    eta_seconds: report.eta_seconds,
+    intent: asked,
+    delay,
+    answer: composeAnswer(report, delay, asked),
+    source: routed ? 'llm' : 'rules',
+    tool_calls: [...(routed ? tools : facts).calls],
+  };
 }

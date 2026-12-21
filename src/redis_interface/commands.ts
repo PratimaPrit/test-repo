@@ -84,9 +84,8 @@ export abstract class RedisCommands {
   // The caller names the type it stored under this key; undefined when the key is absent or expired.
   async getAndDeserializeKey<T>(key: string): Promise<T | undefined> {
     const raw = await this.pool.get(this.addPrefix(key)).catch(failAs('GetFailed'));
-    if (raw === null) return undefined;
     try {
-      return JSON.parse(raw) as T;
+      return raw === null ? undefined : (JSON.parse(raw) as T);
     } catch (cause) {
       throw new RedisError('JsonDeserializationFailed', cause);
     }

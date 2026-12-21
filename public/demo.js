@@ -76,27 +76,41 @@ async function api(method, path, { token, body, headers, signal } = {}) {
 
 function sleep(ms, signal) {
   return new Promise((resolve, reject) => {
-    if (signal.aborted) return reject(signal.reason);
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(timer);
+    if (signal.aborted) {
       reject(signal.reason);
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
+    } else {
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      }, ms);
+      const onAbort = () => {
+        clearTimeout(timer);
+        reject(signal.reason);
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+    }
   });
 }
 
-function uuid() {
-  if (crypto.randomUUID) return crypto.randomUUID();
-  // randomUUID is missing on plain-http origins other than localhost
+// randomUUID is missing on plain-http origins other than localhost
+function uuidFromRandomBytes() {
   const b = crypto.getRandomValues(new Uint8Array(16));
   b[6] = (b[6] & 0x0f) | 0x40;
   b[8] = (b[8] & 0x3f) | 0x80;
   const hex = Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function uuid() {
+  return crypto.randomUUID ? crypto.randomUUID() : uuidFromRandomBytes();
+}
+
+function parseOrNull(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 function makeSseParser(onEvent, onRetry) {
@@ -110,25 +124,22 @@ function makeSseParser(onEvent, onRetry) {
       if (data.length > 0) onEvent({ id: lastId, event: eventType || 'message', data: data.join('\n') });
       eventType = '';
       data = [];
-      return;
+    } else if (!text.startsWith(':')) {
+      const colon = text.indexOf(':');
+      const field = colon === -1 ? text : text.slice(0, colon);
+      const rest = colon === -1 ? '' : text.slice(colon + 1);
+      const value = rest.startsWith(' ') ? rest.slice(1) : rest;
+      if (field === 'event') eventType = value;
+      else if (field === 'data') data.push(value);
+      else if (field === 'id') lastId = value;
+      else if (field === 'retry' && /^\d+$/.test(value)) onRetry(Number(value));
     }
-    if (text.startsWith(':')) return;
-    const colon = text.indexOf(':');
-    const field = colon === -1 ? text : text.slice(0, colon);
-    let value = colon === -1 ? '' : text.slice(colon + 1);
-    if (value.startsWith(' ')) value = value.slice(1);
-    if (field === 'event') eventType = value;
-    else if (field === 'data') data.push(value);
-    else if (field === 'id') lastId = value;
-    else if (field === 'retry' && /^\d+$/.test(value)) onRetry(Number(value));
   }
 
   return function feed(chunk) {
     buffer += chunk;
     let start = 0;
-    for (;;) {
-      const nl = buffer.indexOf('\n', start);
-      if (nl === -1) break;
+    for (let nl = buffer.indexOf('\n'); nl !== -1; nl = buffer.indexOf('\n', start)) {
       const end = nl > start && buffer[nl - 1] === '\r' ? nl - 1 : nl;
       line(buffer.slice(start, end));
       start = nl + 1;
@@ -180,9 +191,10 @@ function renderTimeline() {
 }
 
 function setStatus(status) {
-  if (!status || status === view.status) return;
-  view.status = status;
-  renderTimeline();
+  if (status && status !== view.status) {
+    view.status = status;
+    renderTimeline();
+  }
 }
 
 function formatEta(seconds) {
@@ -193,10 +205,10 @@ function formatEta(seconds) {
 function renderEta() {
   if (view.etaSeconds === null || view.etaSeconds === undefined) {
     el.eta.textContent = '--:--';
-    return;
+  } else {
+    const elapsed = TERMINAL.has(view.status) ? 0 : (Date.now() - view.etaSetAt) / 1000;
+    el.eta.textContent = formatEta(view.etaSeconds - elapsed);
   }
-  const elapsed = TERMINAL.has(view.status) ? 0 : (Date.now() - view.etaSetAt) / 1000;
-  el.eta.textContent = formatEta(view.etaSeconds - elapsed);
 }
 
 function setEta(seconds, etaAt) {
@@ -226,8 +238,12 @@ function renderMap() {
   if (present.length === 0) {
     el.leg.setAttribute('visibility', 'hidden');
     for (const dot of Object.values(el.dots)) dot.setAttribute('visibility', 'hidden');
-    return;
+  } else {
+    drawMap(present);
   }
+}
+
+function drawMap(present) {
   const lat = axis(present.map((p) => p.lat));
   const lng = axis(present.map((p) => p.lng));
   const project = (p) => ({
@@ -237,13 +253,13 @@ function renderMap() {
   const xy = {};
   for (const [name, dot] of Object.entries(el.dots)) {
     const p = view.points[name];
-    if (!p) {
+    if (p) {
+      xy[name] = project(p);
+      dot.setAttribute('transform', `translate(${xy[name].x.toFixed(1)} ${xy[name].y.toFixed(1)})`);
+      dot.setAttribute('visibility', 'visible');
+    } else {
       dot.setAttribute('visibility', 'hidden');
-      continue;
     }
-    xy[name] = project(p);
-    dot.setAttribute('transform', `translate(${xy[name].x.toFixed(1)} ${xy[name].y.toFixed(1)})`);
-    dot.setAttribute('visibility', 'visible');
   }
   if (xy.pickup && xy.dropoff) {
     el.leg.setAttribute('x1', xy.pickup.x.toFixed(1));
@@ -258,9 +274,10 @@ function renderMap() {
 
 function setPoint(name, point) {
   const p = validPoint(point);
-  if (!p) return;
-  view.points[name] = p;
-  renderMap();
+  if (p) {
+    view.points[name] = p;
+    renderMap();
+  }
 }
 
 function applyOrder(order) {
@@ -313,48 +330,38 @@ async function readStream(orderId, token, signal, onRetry) {
   });
   if (!res.ok) throw await readError(res);
   const feed = makeSseParser((frame) => {
-    let data;
-    try {
-      data = JSON.parse(frame.data);
-    } catch {
-      return;
-    }
-    applyTrackEvent(data.type, data);
+    const data = parseOrNull(frame.data);
+    if (data) applyTrackEvent(data.type, data);
   }, onRetry);
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    feed(decoder.decode(value, { stream: true }));
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+    feed(decoder.decode(chunk.value, { stream: true }));
   }
 }
 
 async function track(orderId, token, signal) {
   let retryMs = 3000;
-  while (!signal.aborted) {
+  let open = true;
+  while (open && !signal.aborted) {
     try {
       await readStream(orderId, token, signal, (ms) => {
         retryMs = ms;
       });
-      if (TERMINAL.has(view.status)) {
-        addLog('stream', 'closed by server');
-        return;
-      }
-      addLog('stream', `ended, reconnecting in ${retryMs} ms`);
+      open = !TERMINAL.has(view.status);
+      addLog('stream', open ? `ended, reconnecting in ${retryMs} ms` : 'closed by server');
     } catch (err) {
-      if (isAbort(err, signal)) return;
-      addLog('stream', describeError(err), true);
+      const aborted = isAbort(err, signal);
       // a 4xx will not fix itself (auth, not found, stream cap)
-      if (err instanceof ApiError && err.status < 500) {
-        setMessage(`Tracking failed. ${describeError(err)}`, true);
-        return;
-      }
+      const fatal = err instanceof ApiError && err.status < 500;
+      open = !aborted && !fatal;
+      if (!aborted) addLog('stream', describeError(err), true);
+      if (!aborted && fatal) setMessage(`Tracking failed. ${describeError(err)}`, true);
     }
-    try {
-      await sleep(retryMs, signal);
-    } catch {
-      return;
+    if (open) {
+      await sleep(retryMs, signal).catch(() => {
+        open = false;
+      });
     }
   }
 }
@@ -434,12 +441,13 @@ async function runDemo() {
     }
 
     step('Waiting for the order to be accepted');
-    for (let i = 0; ; i++) {
-      order = await api('GET', orderPath, { token: customer.token, signal });
-      applyOrder(order);
-      if (order.status === 'ACCEPTED') break;
+    order = await api('GET', orderPath, { token: customer.token, signal });
+    applyOrder(order);
+    for (let i = 0; order.status !== 'ACCEPTED'; i++) {
       if (i >= 40) throw new Error(`Order did not reach ACCEPTED (status ${order.status}).`);
       await sleep(500, signal);
+      order = await api('GET', orderPath, { token: customer.token, signal });
+      applyOrder(order);
     }
 
     step('Restaurant marks the order READY');
@@ -457,9 +465,8 @@ async function runDemo() {
       await ping();
       const res = await api('GET', `${riderPath}/offers`, { token: rider.token, signal });
       offer = (res.offers || []).find((o) => o.order_id === order.id) ?? null;
-      if (offer) break;
-      if (i >= 45) throw new Error('No offer reached the rider. Is the dispatch worker running (ROLE=all or worker)?');
-      await sleep(1000, signal);
+      if (!offer && i >= 45) throw new Error('No offer reached the rider. Is the dispatch worker running (ROLE=all or worker)?');
+      if (!offer) await sleep(1000, signal);
     }
 
     step('Rider accepts the offer');
@@ -487,9 +494,10 @@ async function runDemo() {
 
     step('Delivered');
   } catch (err) {
-    if (isAbort(err, signal)) return;
-    setMessage(describeError(err), true);
-    addLog('error', describeError(err), true);
+    if (!isAbort(err, signal)) {
+      setMessage(describeError(err), true);
+      addLog('error', describeError(err), true);
+    }
   }
 }
 
@@ -502,9 +510,10 @@ async function trackOnly(orderId, token) {
     setMessage(`Tracking order ${order.id}`);
     await track(order.id, token, signal);
   } catch (err) {
-    if (isAbort(err, signal)) return;
-    setMessage(describeError(err), true);
-    addLog('error', describeError(err), true);
+    if (!isAbort(err, signal)) {
+      setMessage(describeError(err), true);
+      addLog('error', describeError(err), true);
+    }
   }
 }
 

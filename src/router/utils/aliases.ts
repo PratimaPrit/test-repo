@@ -12,10 +12,11 @@ export function rename(target: Json, from: string, to: string) {
 // A position may arrive as {lat, lng}, as {latitude, longitude} (or `lon`), or wrapped in `location`.
 export async function acceptPointAliases(request: FastifyRequest) {
   const { body } = request;
-  if (!isObject(body)) return;
-  const point = isObject(body.location) && !('lat' in body) && !('latitude' in body) ? body.location : body;
-  rename(point, 'latitude', 'lat');
-  rename(point, 'longitude', 'lng');
-  rename(point, 'lon', 'lng');
-  request.body = point;
+  if (isObject(body)) {
+    const point = isObject(body.location) && !('lat' in body) && !('latitude' in body) ? body.location : body;
+    rename(point, 'latitude', 'lat');
+    rename(point, 'longitude', 'lng');
+    rename(point, 'lon', 'lng');
+    request.body = point;
+  }
 }

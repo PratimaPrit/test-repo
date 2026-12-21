@@ -37,6 +37,6 @@ export async function getRiderRoute(state: RiderDeps, riderId: RiderId): Promise
     findActiveOrdersOfRider(state.store.conn, riderId),
     state.locations.position(riderId),
   ]);
-  if (active.length === 0) return { stops: [], timed: position !== null };
-  return { stops: routeFor(position ?? active[0].pickup, active).stops, timed: position !== null };
+  const stops = active.length === 0 ? [] : routeFor(position ?? active[0].pickup, active).stops;
+  return { stops, timed: position !== null };
 }

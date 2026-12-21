@@ -13,10 +13,11 @@ import type { AppState } from './app.js';
 // Accepts the field spellings other clients of this contract are known to send.
 async function acceptAliases(request: FastifyRequest) {
   const { body } = request;
-  if (!isObject(body)) return;
-  rename(body, 'restaurantId', 'restaurant_id');
-  rename(body, 'delivery_location', 'dropoff');
-  if (Array.isArray(body.items)) body.items.filter(isObject).forEach((item) => rename(item, 'qty', 'quantity'));
+  if (isObject(body)) {
+    rename(body, 'restaurantId', 'restaurant_id');
+    rename(body, 'delivery_location', 'dropoff');
+    if (Array.isArray(body.items)) body.items.filter(isObject).forEach((item) => rename(item, 'qty', 'quantity'));
+  }
 }
 
 async function upperCaseStatus(request: FastifyRequest) {

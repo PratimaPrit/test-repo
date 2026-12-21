@@ -36,12 +36,13 @@ export function sleep(ms: number): Promise<void> {
 
 export async function waitFor<T>(probe: () => Promise<T | undefined | null | false>, timeoutMs = 4000, everyMs = 25): Promise<T> {
   const deadline = Date.now() + timeoutMs;
-  for (;;) {
-    const value = await probe();
-    if (value) return value;
+  let value = await probe();
+  while (!value) {
     if (Date.now() > deadline) throw new Error(`waitFor timed out after ${timeoutMs} ms`);
     await sleep(everyMs);
+    value = await probe();
   }
+  return value;
 }
 
 export interface Credential<R extends Role = Role> {
@@ -252,20 +253,20 @@ export async function openStream(url: string, token: string): Promise<SseStream>
   const res = await fetch(url, { headers: { authorization: `Bearer ${token}` }, signal: controller.signal });
   const frames: SseFrame[] = [];
   const ended = (async () => {
-    if (!res.ok || !res.body) return;
     const decoder = new TextDecoder();
     let buffer = '';
     try {
-      for await (const chunk of res.body) {
+      for await (const chunk of (res.ok && res.body) || []) {
         buffer += decoder.decode(chunk, { stream: true });
         for (let cut = buffer.indexOf('\n\n'); cut !== -1; cut = buffer.indexOf('\n\n')) {
           const lines = buffer.slice(0, cut).split('\n');
           buffer = buffer.slice(cut + 2);
           const field = (name: string) => lines.find((line) => line.startsWith(`${name}: `))?.slice(name.length + 2);
           const data = field('data');
-          if (data === undefined) continue;
-          const parsed = JSON.parse(data) as TrackingEvent;
-          frames.push({ event: parsed.type, data: parsed, named: field('event') !== undefined });
+          if (data !== undefined) {
+            const parsed = JSON.parse(data) as TrackingEvent;
+            frames.push({ event: parsed.type, data: parsed, named: field('event') !== undefined });
+          }
         }
       }
     } catch {

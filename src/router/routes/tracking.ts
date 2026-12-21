@@ -89,25 +89,33 @@ export const server =
         let sequence = 0;
         // No `event:` line: an unnamed frame is what EventSource delivers to `onmessage`. The kind is `type` in the data.
         const write = (event: TrackingEvent, final: boolean) => {
-          if (stream.writableEnded) return;
-          stream.write(`id: ${++sequence}\ndata: ${JSON.stringify(event)}\n\n`);
-          if (final) stream.end();
+          if (!stream.writableEnded) {
+            stream.write(`id: ${++sequence}\ndata: ${JSON.stringify(event)}\n\n`);
+            if (final) stream.end();
+          }
         };
         // A rider was let in by an offer or an assignment, and either can end while the stream is open. Their frames
         // are re-authorized one at a time, in order; the first one they may not see ends the stream unsent.
         let gate = Promise.resolve();
         const send = (event: TrackingEvent, final: boolean) => {
-          if (actor.role !== 'rider') return write(event, final);
-          gate = gate
-            .then(async () => {
-              if (stream.writableEnded) return;
-              if (await mayKeepTracking(state, actor, orderId, event.rider_id)) write(event, final);
-              else stream.end();
-            })
-            .catch((err: unknown) => {
-              request.log.error({ err }, 'tracking_access_check_failed');
-              stream.end();
-            });
+          if (actor.role === 'rider') {
+            gate = gate
+              .then(async () => {
+                if (stream.writableEnded) {
+                  // the stream is over: nothing left to authorize
+                } else if (await mayKeepTracking(state, actor, orderId, event.rider_id)) {
+                  write(event, final);
+                } else {
+                  stream.end();
+                }
+              })
+              .catch((err: unknown) => {
+                request.log.error({ err }, 'tracking_access_check_failed');
+                stream.end();
+              });
+          } else {
+            write(event, final);
+          }
         };
 
         // Subscribe first and hold live events back until the snapshot is out, so it is always the first frame.
@@ -122,11 +130,14 @@ export const server =
         });
 
         const snapshot = await state.hub.snapshot(orderId);
-        if (!snapshot) return void stream.end();
-        send(snapshot, isInTerminalState(snapshot.status));
-        const held = backlog;
-        backlog = null;
-        for (const [event, final] of held) send(event, final);
+        if (snapshot) {
+          send(snapshot, isInTerminalState(snapshot.status));
+          const held = backlog;
+          backlog = null;
+          for (const [event, final] of held) send(event, final);
+        } else {
+          stream.end();
+        }
       },
     );
   };

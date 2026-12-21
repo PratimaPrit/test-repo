@@ -26,15 +26,16 @@ log.info({ role: conf.ROLE }, 'tomato_live_started');
 
 let stopping = false;
 async function shutdown(signal: NodeJS.Signals) {
-  if (stopping) return;
-  stopping = true;
-  log.info({ signal }, 'shutting_down');
-  setTimeout(() => process.exit(1), SHUTDOWN_GRACE_MS).unref();
-  await worker?.stop();
-  await app?.close();
-  if (app) await state.hub.stop();
-  await state.close();
-  process.exit(0);
+  if (!stopping) {
+    stopping = true;
+    log.info({ signal }, 'shutting_down');
+    setTimeout(() => process.exit(1), SHUTDOWN_GRACE_MS).unref();
+    await worker?.stop();
+    await app?.close();
+    if (app) await state.hub.stop();
+    await state.close();
+    process.exit(0);
+  }
 }
 process.on('SIGTERM', shutdown);
 process.on('SIGINT', shutdown);

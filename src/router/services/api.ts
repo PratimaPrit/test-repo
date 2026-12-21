@@ -56,27 +56,33 @@ const UNAVAILABLE_STATE = /^(08|53|57P|55P03|40P01|ECONN|ETIMEDOUT|EPIPE)/;
 const REDIS_BUG_KINDS: ReadonlySet<string> = new Set(['JsonSerializationFailed', 'JsonDeserializationFailed', 'InvalidConfiguration']);
 
 function isUnavailable(err: unknown): boolean {
-  for (let e = err; e instanceof Error; e = e.cause) {
-    if (e instanceof RedisError) return !REDIS_BUG_KINDS.has(e.kind);
-    const { code } = e as NodeJS.ErrnoException;
-    if (typeof code === 'string' && UNAVAILABLE_STATE.test(code)) return true;
+  if (!(err instanceof Error)) {
+    return false;
+  } else if (err instanceof RedisError) {
+    return !REDIS_BUG_KINDS.has(err.kind);
+  } else {
+    const { code } = err as NodeJS.ErrnoException;
+    return (typeof code === 'string' && UNAVAILABLE_STATE.test(code)) || isUnavailable(err.cause);
   }
-  return false;
 }
 
 function toApiError(err: FastifyError | ApiErrorResponse): ApiErrorResponse {
-  if (err instanceof ApiErrorResponse) return err;
-  if (err.validation) {
+  const code = err instanceof ApiErrorResponse || err.statusCode === undefined ? undefined : FRAMEWORK_CODES[err.statusCode];
+  if (err instanceof ApiErrorResponse) {
+    return err;
+  } else if (err.validation) {
     const details = err.validation.map((issue) => ({
       path: `${err.validationContext ?? 'body'}${issue.instancePath ?? ''}`,
       message: issue.message ?? 'is invalid',
     }));
     return new ApiErrorResponse('VALIDATION_ERROR', 'Request validation failed', details);
+  } else if (code) {
+    return new ApiErrorResponse(code, err.message);
+  } else if (isUnavailable(err)) {
+    return new ApiErrorResponse('SERVICE_UNAVAILABLE', 'A dependency is unavailable, retry shortly');
+  } else {
+    return new ApiErrorResponse('INTERNAL_ERROR', 'Internal server error');
   }
-  const code = err.statusCode === undefined ? undefined : FRAMEWORK_CODES[err.statusCode];
-  if (code) return new ApiErrorResponse(code, err.message);
-  if (isUnavailable(err)) return new ApiErrorResponse('SERVICE_UNAVAILABLE', 'A dependency is unavailable, retry shortly');
-  return new ApiErrorResponse('INTERNAL_ERROR', 'Internal server error');
 }
 
 // The only two places a non-2xx body is produced, so every error has the same envelope.
