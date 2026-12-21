@@ -6,6 +6,8 @@ const LOG_CAP = 200;
 const MAP_W = 400;
 const MAP_H = 300;
 const MAP_PAD = 40;
+// labels are drawn to the right of their dot, so the right edge needs room for the longest one
+const MAP_LABEL_ROOM = 70;
 const METRES_PER_DEG_LAT = 111320;
 
 const el = {
@@ -247,7 +249,7 @@ function drawMap(present) {
   const lat = axis(present.map((p) => p.lat));
   const lng = axis(present.map((p) => p.lng));
   const project = (p) => ({
-    x: MAP_PAD + ((p.lng - lng.min) / lng.span) * (MAP_W - 2 * MAP_PAD),
+    x: MAP_PAD + ((p.lng - lng.min) / lng.span) * (MAP_W - MAP_PAD - MAP_LABEL_ROOM),
     y: MAP_PAD + (1 - (p.lat - lat.min) / lat.span) * (MAP_H - 2 * MAP_PAD),
   });
   const xy = {};

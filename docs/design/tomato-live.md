@@ -49,7 +49,7 @@ What the numbers force:
 
 ## 3. API (entry points)
 
-The full contract is in the root `README.md`. The entry points that shape the design:
+The full contract is in the [API reference](../api.md). The entry points that shape the design:
 
 | Endpoint | Shape | Why it matters |
 |---|---|---|
@@ -204,7 +204,7 @@ Patterns in use, and where:
 `src/` has one folder per layer (`common_enums`, `common_types`,
 `common_utils`, `api_models`, `domain_models`, `drizzle_models`,
 `storage_impl`, `redis_interface`, `scheduler`, `drainer`, `router`); the
-root `README.md` has the full map. Each boundary exists for a reason:
+[architecture page](../architecture.md) has the full map. Each boundary exists for a reason:
 
 | Boundary | Why |
 |---|---|
