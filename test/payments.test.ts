@@ -100,6 +100,28 @@ describe('payment webhook', () => {
     expect(recorded).toEqual([{ meta: { event_id: event.id, amount: 180, outcome: 'payment_after_cancel' } }]);
   });
 
+  it('does not accept an order on a payment below its total, and accepts it once paid in full', async () => {
+    const order = await t.placeOrder(a.customers[0], a.restaurants[0]);
+    expect(order.total).toBe(180);
+    const short = { id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { order_id: order.id, amount: 1 } };
+
+    const res = await t.webhook(short);
+    expect([res.status, res.body]).toEqual([200, { received: true, underpaid: true }]);
+    expect(await statusOf(order.id)).toMatchObject({ status: 'PLACED', payment_status: 'pending', paid_at: null });
+    const blocked = await t.setStatus(a.restaurants[0], order.id, 'ACCEPTED');
+    expect([blocked.status, (blocked.body as ErrorReply).error.code]).toEqual([402, 'PAYMENT_REQUIRED']);
+
+    expect((await t.webhook(succeeded(order.id))).body).toEqual({ received: true });
+    expect(await statusOf(order.id)).toMatchObject({ status: 'ACCEPTED', payment_status: 'paid' });
+  });
+
+  it('accepts an amount above the total', async () => {
+    const order = await t.placeOrder(a.customers[0], a.restaurants[0]);
+    const res = await t.webhook({ id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { order_id: order.id, amount: 18000 } });
+    expect(res.body).toEqual({ received: true });
+    expect((await statusOf(order.id)).status).toBe('ACCEPTED');
+  });
+
   it('rejects a signed but malformed event', async () => {
     const res = await t.webhook({ id: 'evt_bad', type: 'payment.succeeded', data: { order_id: 'not-a-uuid', amount: -1 } });
     expect([res.status, (res.body as ErrorReply).error.code]).toEqual([400, 'VALIDATION_ERROR']);

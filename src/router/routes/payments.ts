@@ -52,10 +52,14 @@ export const webhookServer =
       },
       async (request, reply) => {
         const outcome = await serverWrap('IncomingWebhookReceive', state, request, (state) => handleEvent(state, request.body), noAuth);
-        if (outcome === 'duplicate') {
-          return reply.code(state.conf.WEBHOOK_DUPLICATE_STATUS).send({ received: true, duplicate: true });
+        switch (outcome) {
+          case 'duplicate':
+            return reply.code(state.conf.WEBHOOK_DUPLICATE_STATUS).send({ received: true, duplicate: true });
+          case 'underpaid':
+            return { received: true as const, underpaid: true as const };
+          case 'processed':
+            return { received: true as const };
         }
-        return { received: true as const };
       },
     );
   };

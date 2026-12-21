@@ -15,6 +15,9 @@ describe('live tracking over SSE', () => {
 
   const frameCount = (stream: SseStream, event: string) => stream.frames.filter((frame) => frame.event === event).length;
   const until = (stream: SseStream, event: string, n = 1) => waitFor(async () => frameCount(stream, event) >= n);
+  // by value, not by count: the ACCEPTED event from the payment may still be in the relay when the stream opens
+  const untilStatus = (stream: SseStream, status: string) =>
+    waitFor(async () => stream.frames.some((frame) => frame.event === 'status' && frame.data.status === status));
 
   it('streams snapshot, status, assignment, falling location ETAs and ends on DELIVERED', async () => {
     const [customer, restaurant, rider] = [a.customers[0], a.restaurants[0], a.riders[0]];
@@ -31,8 +34,7 @@ describe('live tracking over SSE', () => {
     );
 
     await t.setStatus(restaurant, order.id, 'READY');
-    await until(stream, 'status');
-    expect(stream.frames.find((frame) => frame.event === 'status')?.data.status).toBe('READY');
+    await untilStatus(stream, 'READY');
 
     await t.ping(rider, order.pickup);
     await t.takeOffer(rider, order.id);
@@ -40,7 +42,7 @@ describe('live tracking over SSE', () => {
     expect(stream.frames.find((frame) => frame.event === 'assignment')?.data).toMatchObject({ status: 'READY', rider_id: rider.id });
 
     await t.setStatus(rider, order.id, 'PICKED_UP');
-    await until(stream, 'status', 2);
+    await untilStatus(stream, 'PICKED_UP');
     const before = frameCount(stream, 'location');
     for (const fraction of [0.25, 0.5, 0.75]) {
       await t.ping(rider, {
