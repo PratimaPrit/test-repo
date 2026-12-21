@@ -237,7 +237,8 @@ are 503, not 500.
 
 "Order party" means the owning customer, the owning restaurant or the assigned
 rider. For `GET /api/orders/:id` and the track stream, a rider holding a
-`PENDING` offer for the order also counts. Anyone else gets 403 `FORBIDDEN`.
+`PENDING` offer for the order also counts. To anyone else the order does not
+exist: they get 404 `ORDER_NOT_FOUND`, the same as for an unknown id.
 
 ### Health
 
@@ -299,7 +300,7 @@ Order object (returned by every order route):
 - Errors: 400 `VALIDATION_ERROR`, 401 `UNAUTHENTICATED`, 403 `FORBIDDEN` (caller is not a customer), 404 `NOT_FOUND` (restaurant missing, not a restaurant, or without a location), 422 `IDEMPOTENCY_KEY_REUSED`.
 
 `GET /api/orders/:id` → 200 order, with `eta_seconds`/`eta_at` computed at read
-time. Errors: 403 `FORBIDDEN`, 404 `ORDER_NOT_FOUND`.
+time. Errors: 404 `ORDER_NOT_FOUND` (unknown id, or the caller is not a party).
 
 `POST /api/orders/:id/status` body `{"status": "READY", "reason": "optional, ≤ 200 chars"}`
 (`status` is upper-cased before validation) → 200 order.
@@ -314,7 +315,7 @@ time. Errors: 403 `FORBIDDEN`, 404 `ORDER_NOT_FOUND`.
 | `CANCELLED` | `READY` | owning restaurant, admin | |
 | `CANCELLED` | `PICKED_UP` | admin | |
 
-- Checks run in this order: order exists (404 `ORDER_NOT_FOUND`) → caller is a party (403) → target equals current status (200, unchanged) → transition is legal (409 `ILLEGAL_TRANSITION`, `details: [{from, to, allowed}]`) → role rule (403) → guards.
+- Checks run in this order: order exists and the caller is a party (else 404 `ORDER_NOT_FOUND`) → target equals current status (200, unchanged) → transition is legal (409 `ILLEGAL_TRANSITION`, `details: [{from, to, allowed}]`) → role rule (403) → guards.
 - A successful payment webhook moves `PLACED → ACCEPTED` automatically; a later restaurant `ACCEPTED` call is a 200 no-op.
 - `READY` enqueues dispatch. Rider assignment does not change `status`; the order stays `READY` with `rider_id` set until `PICKED_UP`.
 - Unknown status value → 400 `VALIDATION_ERROR`.
@@ -331,7 +332,7 @@ time. Errors: 403 `FORBIDDEN`, 404 `ORDER_NOT_FOUND`.
 - After the event for a terminal status (`DELIVERED`, `CANCELLED`) the server ends the stream. `DELIVERED` has `eta_seconds: 0`; `CANCELLED` has `eta_seconds: null`.
 - A reconnect gets a fresh `snapshot`; there is no replay.
 - Limits: 5 concurrent streams per user (429 `TOO_MANY_STREAMS`), 10000 per process (503 `SERVICE_UNAVAILABLE`).
-- Errors before the stream opens use the JSON envelope: 401, 403 `FORBIDDEN`, 404 `ORDER_NOT_FOUND`, 429, 503.
+- Errors before the stream opens use the JSON envelope: 401, 404 `ORDER_NOT_FOUND` (unknown id or not a party), 429, 503.
 
 Example:
 
@@ -512,8 +513,8 @@ and must ping to stay online.
 `MOCK_PAYMENTS_ENABLED=true` (owning customer or admin). Builds a
 `payment.succeeded` event for the order's `total`, signs it with
 `WEBHOOK_SECRET` and delivers it to the webhook route. → 202 `{"event_id": "evt_…"}`.
-Errors: 403 `FORBIDDEN` (another customer's order, or a restaurant or rider
-token), 404 `ORDER_NOT_FOUND`.
+Errors: 403 `FORBIDDEN` (a restaurant or rider token), 404 `ORDER_NOT_FOUND`
+(unknown id, or another customer's order).
 
 ### Rate limiting
 
@@ -568,7 +569,7 @@ uses a real socket.
 | `test/payments.test.ts` | Valid signature accepts and pays the order; flipped digit, altered body, old timestamp and missing header are 401; a repeated event id is processed once; unknown order is 404 and does not consume the id; malformed signed event is 400. |
 | `test/location.test.ts` | `nearby` returns riders nearest first; a ping marks the rider online; out-of-range coordinates are 400; a silent rider goes offline and gets no offer. |
 | `test/dispatch-race.test.ts` | 25 racing dispatches give one pending offer; 10 parallel accepts assign once; accept after expiry is 409 and releases the slot; nearest idle rider first; batching; expiry re-offers to another rider; 10 riders and 30 orders never double-assign or exceed capacity. |
-| `test/tracking.test.ts` | Stream order `snapshot`, `status`, `assignment`, falling `location` ETAs, end on `DELIVERED`; non-party is 403; per-user stream cap. |
+| `test/tracking.test.ts` | Stream order `snapshot`, `status`, `assignment`, falling `location` ETAs, end on `DELIVERED`; non-party is 404; per-user stream cap. |
 | `test/support.test.ts` | Rules path: real status in the answer; slow kitchen classified as `RESTAURANT_PREP_SLOW`; another customer's order is 404; no-orders case; question length cap; `validateAnswer` guard. |
 | `test/support-llm.test.ts` | LLM path against a stub Messages API: grounded answer returns `source: "llm"`; a wrong status is discarded; the model cannot read another customer's order; three API failures open the breaker. |
 | `test/rate-limit.test.ts` | 429 in the standard envelope over budget; one budget per user; made-up tokens share the address budget; health probes exempt. |
@@ -630,7 +631,7 @@ Behaviours the brief does not specify, chosen as follows. Each is a one-line cha
 - A duplicate webhook event id returns **200** with `duplicate: true` (set `WEBHOOK_DUPLICATE_STATUS=409` to reject instead).
 - Signature failures are **401**.
 - `/api/eval/actors` returns **200**.
-- Reading another party's order is **403**.
+- An order the caller is not a party to is **404**, the same as an unknown id, so order ids cannot be probed.
 - `Idempotency-Key` is optional on `POST /api/orders`; a request without it is accepted and not deduplicated.
 - A successful payment webhook moves `PLACED → ACCEPTED` automatically, and a later restaurant `ACCEPTED` call is a 200 no-op. This satisfies both readings of "only accept the order after payment succeeds".
 - Only location pings keep a rider online. Eval-created riders start online at a random point near `near` for 60 s.

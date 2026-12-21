@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import type { FastifyRequest } from 'fastify';
 import { AUTH_ERRORS, BEARER, withErrors } from '../../api_models/common.js';
 import { SignInRequest, SignUpRequest, TokenResponse, UserInfoResponse } from '../../api_models/user.js';
+import type { Flow } from '../../common_enums/flow.js';
 import type { User } from '../../domain_models/user.js';
 import { getUser, signIn, signUp } from '../core/user.js';
 import { serverWrap } from '../services/api.js';
@@ -26,7 +27,7 @@ export const server =
         config: credentialLimit,
         schema: {
           tags,
-          summary: 'Register a customer, restaurant or rider',
+          operationId: 'UserSignUp' satisfies Flow, security: [], summary: 'Register a customer, restaurant or rider',
           body: SignUpRequest,
           response: withErrors({ 201: TokenResponse }, ['VALIDATION_ERROR', 'EMAIL_TAKEN', 'RATE_LIMITED']),
         },
@@ -43,7 +44,7 @@ export const server =
         config: credentialLimit,
         schema: {
           tags,
-          summary: 'Exchange credentials for a token',
+          operationId: 'UserSignIn' satisfies Flow, security: [], summary: 'Exchange credentials for a token',
           body: SignInRequest,
           response: withErrors({ 200: TokenResponse }, ['VALIDATION_ERROR', 'INVALID_CREDENTIALS', 'RATE_LIMITED']),
         },
@@ -56,7 +57,7 @@ export const server =
       '/api/auth/me',
       {
         preParsing: accountRead.guard(state),
-        schema: { tags, summary: 'The authenticated user', security: BEARER, response: withErrors({ 200: UserInfoResponse }, AUTH_ERRORS) },
+        schema: { tags, operationId: 'UserInfo' satisfies Flow, summary: 'The authenticated user', security: BEARER, response: withErrors({ 200: UserInfoResponse }, AUTH_ERRORS) },
       },
       (request) =>
         serverWrap('UserInfo', state, request, async (state, actor) => ({ user: userResponse(await getUser(state, actor.id)) }), accountRead),

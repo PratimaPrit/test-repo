@@ -1,6 +1,7 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { AUTH_ERRORS, BEARER, withErrors } from '../../api_models/common.js';
 import { IncomingWebhookEvent, MockPayParams, MockPayResponse, SignatureHeaders, WebhookResponse } from '../../api_models/payments.js';
+import type { Flow } from '../../common_enums/flow.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
 import { handleEvent, mockSuccessEvent } from '../core/payments.js';
 import { serverWrap } from '../services/api.js';
@@ -36,7 +37,7 @@ export const webhookServer =
         },
         schema: {
           tags: ['payments'],
-          summary: 'Signed payment provider webhook',
+          operationId: 'IncomingWebhookReceive' satisfies Flow, security: [], summary: 'Signed payment provider webhook',
           description: 'Header `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>." + raw body)>`.',
           headers: SignatureHeaders,
           body: IncomingWebhookEvent,
@@ -70,7 +71,7 @@ export const mockServer =
         preParsing: paymentWrite.guard(state),
         schema: {
           tags: ['payments'],
-          summary: 'Test hook: deliver a signed payment.succeeded webhook for an order',
+          operationId: 'PaymentsMockPay' satisfies Flow, summary: 'Test hook: deliver a signed payment.succeeded webhook for an order',
           security: BEARER,
           params: MockPayParams,
           response: withErrors({ 202: MockPayResponse }, [...AUTH_ERRORS, 'VALIDATION_ERROR', 'ORDER_NOT_FOUND']),

@@ -8,6 +8,7 @@ import {
   RiderResponse,
   RiderRouteResponse,
 } from '../../api_models/riders.js';
+import type { Flow } from '../../common_enums/flow.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
 import { acceptOffer, listOpenOffers } from '../core/dispatch.js';
 import { viewOf } from '../core/orders.js';
@@ -32,7 +33,7 @@ export const server =
         preParsing: riderWrite.guard(state),
         schema: {
           tags,
-          summary: 'Report the rider position (also the liveness signal)',
+          operationId: 'RiderLocationUpdate' satisfies Flow, summary: 'Report the rider position (also the liveness signal)',
           security: BEARER,
           params: IdParams,
           body: PointSchema,
@@ -58,7 +59,7 @@ export const server =
         preParsing: riderRead.guard(state),
         schema: {
           tags,
-          summary: 'Rider capacity, load and presence',
+          operationId: 'RiderRetrieve' satisfies Flow, summary: 'Rider capacity, load and presence',
           security: BEARER,
           params: IdParams,
           response: withErrors({ 200: RiderResponse }, [...readErrors, 'NOT_FOUND']),
@@ -74,7 +75,7 @@ export const server =
         preParsing: riderRead.guard(state),
         schema: {
           tags,
-          summary: 'Ordered stops for the rider’s active orders',
+          operationId: 'RiderRouteRetrieve' satisfies Flow, summary: 'Ordered stops for the rider’s active orders',
           security: BEARER,
           params: IdParams,
           response: withErrors({ 200: RiderRouteResponse }, readErrors),
@@ -96,7 +97,7 @@ export const server =
         preParsing: riderRead.guard(state),
         schema: {
           tags,
-          summary: 'Offers currently awaiting this rider',
+          operationId: 'RiderOffersList' satisfies Flow, summary: 'Offers currently awaiting this rider',
           security: BEARER,
           params: IdParams,
           response: withErrors({ 200: OfferListResponse }, readErrors),
@@ -118,7 +119,7 @@ export const server =
         preParsing: riderWrite.guard(state),
         schema: {
           tags,
-          summary: 'Accept an offer (idempotent)',
+          operationId: 'RiderOfferAccept' satisfies Flow, summary: 'Accept an offer (idempotent)',
           security: BEARER,
           params: OfferParams,
           response: withErrors({ 200: OfferAcceptResponse }, [...readErrors, 'OFFER_NOT_FOUND', 'OFFER_NOT_AVAILABLE']),

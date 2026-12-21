@@ -38,9 +38,8 @@ export function handleEvent(state: Pick<AppState, 'store'>, event: IncomingWebho
 
 export async function mockSuccessEvent(state: Pick<AppState, 'store'>, orderId: string, actor: UserActor): Promise<IncomingWebhookEvent> {
   const order = await findOrder(state.store.conn, orderId);
-  if (!order) throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
-  if (actor.role !== 'admin' && order.customerId !== actor.id) {
-    throw new ApiErrorResponse('FORBIDDEN', 'Only the customer who placed the order can pay for it');
+  if (!order || (actor.role !== 'admin' && order.customerId !== actor.id)) {
+    throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
   }
   return { id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { order_id: order.id, amount: order.total } };
 }

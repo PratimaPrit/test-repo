@@ -64,7 +64,7 @@ describe('live tracking over SSE', () => {
   it('refuses a caller who is not a party to the order', async () => {
     const order = await t.placeOrder(a.customers[0], a.restaurants[0]);
     const stranger = await openStream(`${base}/api/orders/${order.id}/track`, a.customers[1].token);
-    expect(stranger.status).toBe(403);
+    expect(stranger.status).toBe(404);
     const anonymous = await fetch(`${base}/api/orders/${order.id}/track`);
     expect(anonymous.status).toBe(401);
   });

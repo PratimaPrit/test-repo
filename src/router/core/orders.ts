@@ -137,13 +137,14 @@ export async function viewOf(state: Pick<AppState, 'store' | 'locations'>, order
   return { order, etaSeconds: estimate(order, riderPos, siblings, Date.now()) };
 }
 
-// Readable by the order's parties and by a rider currently holding an offer for it.
+// Readable by the order's parties and by a rider currently holding an offer for it. To anyone else the
+// order does not exist: the same 404 as a wrong id, so ids cannot be probed.
 export async function getOrderFor(state: Pick<AppState, 'store'>, orderId: string, actor: UserActor): Promise<Order> {
   const order = await findOrder(state.store.conn, orderId);
   if (!order) throw notFound();
   const allowed =
     partyOf(order, actor) !== null || (actor.role === 'rider' && (await hasPendingOffer(state.store.conn, order.id, actor.id)));
-  if (!allowed) throw new ApiErrorResponse('FORBIDDEN', 'You are not a party to this order');
+  if (!allowed) throw notFound();
   return order;
 }
 
@@ -158,7 +159,7 @@ export function transition(
     const order = await lockOrder(tx, orderId);
     if (!order) throw notFound();
     const party = partyOf(order, actor);
-    if (party === null) throw new ApiErrorResponse('FORBIDDEN', 'You are not a party to this order');
+    if (party === null) throw notFound();
     if (target === order.status) return order;
     // legality before role, so an illegal jump is a 409 for every caller
     if (!canMove(order.status, target)) {

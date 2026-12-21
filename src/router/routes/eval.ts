@@ -1,6 +1,7 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { withErrors } from '../../api_models/common.js';
 import { EvalActorsRequest, EvalActorsResponse } from '../../api_models/eval.js';
+import type { Flow } from '../../common_enums/flow.js';
 import type { UserActor } from '../../domain_models/actor.js';
 import { createActors } from '../core/eval.js';
 import { DEFAULT_RIDER_CAPACITY } from '../core/user.js';
@@ -23,7 +24,7 @@ export const server =
         config: { rateLimit: { max: 30 } },
         schema: {
           tags: ['eval'],
-          summary: 'Test hook: create actors and return their tokens',
+          operationId: 'EvalActorsCreate' satisfies Flow, security: [], summary: 'Test hook: create actors and return their tokens',
           body: EvalActorsRequest,
           response: withErrors({ 200: EvalActorsResponse }, ['VALIDATION_ERROR', 'UNAUTHENTICATED', 'RATE_LIMITED']),
         },

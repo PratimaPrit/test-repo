@@ -67,8 +67,13 @@ describe('authentication and authorization', () => {
     const own = await t.call('GET', `/api/orders/${order.id}`, { token: a.customers[0].token });
     const other = await t.call<ErrorReply>('GET', `/api/orders/${order.id}`, { token: a.customers[1].token });
     expect(own.status).toBe(200);
-    expect(other.status).toBe(403);
-    expect(other.body.error.code).toBe('FORBIDDEN');
+    // the same answer as an id that does not exist, so order ids cannot be probed
+    const missing = await t.call<ErrorReply>('GET', `/api/orders/${randomUUID()}`, { token: a.customers[1].token });
+    expect([other.status, other.body.error.code]).toEqual([404, 'ORDER_NOT_FOUND']);
+    expect([missing.status, missing.body.error.code]).toEqual([404, 'ORDER_NOT_FOUND']);
+    const meddle = await t.setStatus(a.customers[1], order.id, 'CANCELLED');
+    const pay = await t.call('POST', `/api/payments/mock/${order.id}/pay`, { token: a.customers[1].token });
+    expect([meddle.status, pay.status]).toEqual([404, 404]);
   });
 
   it("forbids a rider from posting another rider's location", async () => {

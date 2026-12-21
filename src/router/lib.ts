@@ -80,6 +80,8 @@ export async function mkApp(state: AppState): Promise<FastifyInstance> {
   await app.register(swagger, {
     openapi: {
       info: { title: 'Tomato Live API', version: '1.0.0' },
+      // relative: the API is served from wherever this document was fetched
+      servers: [{ url: '/' }],
       components: { securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer' } } },
     },
   });

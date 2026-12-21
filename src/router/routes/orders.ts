@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import type { FastifyRequest } from 'fastify';
 import { AUTH_ERRORS, BEARER, IdParams, withErrors } from '../../api_models/common.js';
 import { IdempotencyHeaders, OrderCreateRequest, OrderResponse, OrderStatusUpdateRequest } from '../../api_models/orders.js';
+import type { Flow } from '../../common_enums/flow.js';
 import { createOrder, getOrderFor, transition, viewOf } from '../core/orders.js';
 import { serverWrap } from '../services/api.js';
 import { JWTAuth } from '../services/authentication.js';
@@ -44,7 +45,7 @@ export const server =
         preValidation: acceptAliases,
         schema: {
           tags,
-          summary: 'Place an order (idempotent on the Idempotency-Key header)',
+          operationId: 'OrdersCreate' satisfies Flow, summary: 'Place an order (idempotent on the Idempotency-Key header)',
           description:
             'With an `Idempotency-Key`, a repeat of the same request returns the original order (201, header ' +
             '`Idempotent-Replayed: true`) and the same key with a different body is 422. Without the header every request creates a new order.',
@@ -73,7 +74,7 @@ export const server =
         preParsing: orderRead.guard(state),
         schema: {
           tags,
-          summary: 'Read an order with its live ETA',
+          operationId: 'OrdersRetrieve' satisfies Flow, summary: 'Read an order with its live ETA',
           security: BEARER,
           params: IdParams,
           response: withErrors({ 200: OrderResponse }, [...AUTH_ERRORS, 'VALIDATION_ERROR', 'ORDER_NOT_FOUND']),
@@ -96,7 +97,7 @@ export const server =
         preValidation: upperCaseStatus,
         schema: {
           tags,
-          summary: 'Move an order through its state machine',
+          operationId: 'OrdersStatusUpdate' satisfies Flow, summary: 'Move an order through its state machine',
           security: BEARER,
           params: IdParams,
           body: OrderStatusUpdateRequest,

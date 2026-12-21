@@ -2,6 +2,7 @@ import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { AUTH_ERRORS, BEARER, IdParams, withErrors } from '../../api_models/common.js';
 import { TrackingEvent } from '../../api_models/tracking.js';
 import { TERMINAL_STATUSES } from '../../common_enums/enums.js';
+import type { Flow } from '../../common_enums/flow.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
 import { getOrderFor } from '../core/orders.js';
 import { serverWrap } from '../services/api.js';
@@ -37,7 +38,7 @@ export const server =
         preParsing: orderRead.guard(state),
         schema: {
           tags: ['tracking'],
-          summary: 'Live order tracking over Server-Sent Events',
+          operationId: 'OrdersTrack' satisfies Flow, summary: 'Live order tracking over Server-Sent Events',
           description:
             'Responds with `text/event-stream`. Events: `snapshot` (always first), `status`, `assignment`, `location`, `route`. ' +
             'Each frame is `id: <n>`, `event: <type>`, `data: <JSON>`; every `data` is the full current state in the schema below. ' +

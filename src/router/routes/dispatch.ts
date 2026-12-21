@@ -1,6 +1,7 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { AUTH_ERRORS, BEARER, withErrors } from '../../api_models/common.js';
 import { SurgeRequest, SurgeResponse } from '../../api_models/dispatch.js';
+import type { Flow } from '../../common_enums/flow.js';
 import { surgeAt } from '../core/dispatch/surge.js';
 import { serverWrap } from '../services/api.js';
 import { JWTAuth } from '../services/authentication.js';
@@ -17,7 +18,7 @@ export const server =
         preParsing: dispatchRead.guard(state),
         schema: {
           tags: ['dispatch'],
-          summary: 'Demand versus rider supply around a point',
+          operationId: 'SurgeRetrieve' satisfies Flow, summary: 'Demand versus rider supply around a point',
           security: BEARER,
           querystring: SurgeRequest,
           response: withErrors({ 200: SurgeResponse }, [...AUTH_ERRORS, 'VALIDATION_ERROR']),
