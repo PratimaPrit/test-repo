@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tomato Live demo</title>
+  <link rel="stylesheet" href="/demo.css">
+  <script src="/demo.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <h1>Tomato Live</h1>
+    <p>Order dispatch and live tracking demo. <a href="/docs">API docs</a></p>
+  </header>
+
+  <main>
+    <section class="card controls">
+      <div class="control">
+        <h2>Run demo</h2>
+        <p class="hint">Creates a rider, a restaurant and a customer, then drives one order from placement to delivery.</p>
+        <button id="run-demo" type="button" class="primary">Run demo</button>
+      </div>
+      <form id="track-form" class="control" autocomplete="off">
+        <h2>Track only</h2>
+        <label>Order id
+          <input id="track-order" name="order" type="text" required spellcheck="false" placeholder="order uuid">
+        </label>
+        <label>Token
+          <input id="track-token" name="token" type="password" required spellcheck="false" placeholder="bearer token of a party to the order">
+        </label>
+        <button type="submit">Track</button>
+      </form>
+    </section>
+
+    <p id="message" class="message" role="status" aria-live="polite" hidden></p>
+
+    <div class="grid">
+      <section class="card">
+        <h2>Status</h2>
+        <p class="order-id">Order <code id="order-id">none</code></p>
+        <ol id="timeline" class="timeline"></ol>
+        <div class="eta">
+          <span class="eta-label">ETA</span>
+          <span id="eta" class="eta-value">--:--</span>
+          <span id="eta-at" class="eta-at"></span>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Map</h2>
+        <svg id="map" class="map" viewBox="0 0 400 300" role="img" aria-label="Pickup, dropoff and rider positions">
+          <line id="map-leg" class="leg" visibility="hidden"></line>
+          <g id="dot-pickup" class="dot pickup" visibility="hidden">
+            <circle r="7"></circle><text x="11" y="4">Pickup</text>
+          </g>
+          <g id="dot-dropoff" class="dot dropoff" visibility="hidden">
+            <circle r="7"></circle><text x="11" y="4">Dropoff</text>
+          </g>
+          <g id="dot-rider" class="dot rider" visibility="hidden">
+            <circle r="6"></circle><text x="11" y="4">Rider</text>
+          </g>
+        </svg>
+        <ul class="legend">
+          <li class="pickup">Pickup</li>
+          <li class="dropoff">Dropoff</li>
+          <li class="rider">Rider</li>
+        </ul>
+      </section>
+
+      <section class="card log-card">
+        <h2>Event log</h2>
+        <ul id="log" class="log"></ul>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

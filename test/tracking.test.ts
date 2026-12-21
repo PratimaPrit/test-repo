@@ -1,0 +1,82 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { offset, openStream, startTestApp, waitFor, type Actors, type SseStream, type TestApp } from './helpers.js';
+
+describe('live tracking over SSE', () => {
+  let t: TestApp;
+  let a: Actors;
+  let base: string;
+
+  beforeAll(async () => {
+    t = await startTestApp({ RIDER_OFFLINE_AFTER_MS: 60_000, OFFER_TTL_MS: 5000 });
+    a = await t.actors({ riders: 1, restaurants: 1, customers: 2 });
+    base = await t.listen();
+  });
+  afterAll(() => t.close());
+
+  const frameCount = (stream: SseStream, event: string) => stream.frames.filter((frame) => frame.event === event).length;
+  const until = (stream: SseStream, event: string, n = 1) => waitFor(async () => frameCount(stream, event) >= n);
+
+  it('streams snapshot, status, assignment, falling location ETAs and ends on DELIVERED', async () => {
+    const [customer, restaurant, rider] = [a.customers[0], a.restaurants[0], a.riders[0]];
+    const dropoff = offset({ lat: 12.9716, lng: 77.5946 }, 3000);
+    const order = await t.paidOrder(customer, restaurant, { dropoff });
+    const stream = await openStream(`${base}/api/orders/${order.id}/track`, customer.token);
+    expect(stream.status).toBe(200);
+
+    await waitFor(async () => stream.frames.length >= 1);
+    expect(stream.frames[0].event).toBe('snapshot');
+    expect(stream.frames[0].data).toMatchObject({ type: 'snapshot', order_id: order.id, status: 'ACCEPTED', rider_id: null, rider_location: null });
+    expect(Object.keys(stream.frames[0].data).sort()).toEqual(
+      ['eta_at', 'eta_minutes', 'eta_seconds', 'order_id', 'rider_id', 'rider_location', 'status', 'ts', 'type'].sort(),
+    );
+
+    await t.setStatus(restaurant, order.id, 'READY');
+    await until(stream, 'status');
+    expect(stream.frames.find((frame) => frame.event === 'status')?.data.status).toBe('READY');
+
+    await t.ping(rider, order.pickup);
+    await t.takeOffer(rider, order.id);
+    await until(stream, 'assignment');
+    expect(stream.frames.find((frame) => frame.event === 'assignment')?.data).toMatchObject({ status: 'READY', rider_id: rider.id });
+
+    await t.setStatus(rider, order.id, 'PICKED_UP');
+    await until(stream, 'status', 2);
+    const before = frameCount(stream, 'location');
+    for (const fraction of [0.25, 0.5, 0.75]) {
+      await t.ping(rider, {
+        lat: order.pickup.lat + (dropoff.lat - order.pickup.lat) * fraction,
+        lng: order.pickup.lng + (dropoff.lng - order.pickup.lng) * fraction,
+      });
+      await until(stream, 'location', before + Math.round(fraction * 4));
+    }
+    const moving = stream.frames.filter((frame) => frame.event === 'location').slice(before);
+    const etas = moving.map((frame) => frame.data.eta_seconds as number);
+    expect(moving).toHaveLength(3);
+    expect(etas[0]).toBeGreaterThan(etas[1]);
+    expect(etas[1]).toBeGreaterThan(etas[2]);
+    expect(moving[2].data).toMatchObject({ status: 'PICKED_UP', rider_id: rider.id, rider_location: { lat: expect.any(Number), lng: expect.any(Number) } });
+
+    await t.setStatus(rider, order.id, 'DELIVERED');
+    await stream.ended;
+    expect(stream.frames.at(-1)).toMatchObject({ event: 'status', data: { status: 'DELIVERED', eta_seconds: 0, eta_minutes: 0 } });
+  });
+
+  it('refuses a caller who is not a party to the order', async () => {
+    const order = await t.placeOrder(a.customers[0], a.restaurants[0]);
+    const stranger = await openStream(`${base}/api/orders/${order.id}/track`, a.customers[1].token);
+    expect(stranger.status).toBe(403);
+    const anonymous = await fetch(`${base}/api/orders/${order.id}/track`);
+    expect(anonymous.status).toBe(401);
+  });
+
+  it('caps concurrent streams per user', async () => {
+    const order = await t.placeOrder(a.customers[0], a.restaurants[0]);
+    const url = `${base}/api/orders/${order.id}/track`;
+    const open = await Promise.all(Array.from({ length: 5 }, () => openStream(url, a.customers[0].token)));
+    const sixth = await openStream(url, a.customers[0].token);
+    expect(open.map((stream) => stream.status)).toEqual(Array(5).fill(200));
+    expect(sixth.status).toBe(429);
+    open.forEach((stream) => stream.close());
+    await waitFor(async () => t.deps.hub.streams === 0);
+  });
+});

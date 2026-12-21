@@ -1,0 +1,103 @@
+import { createHmac, randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { NEAR, offset, startTestApp, waitFor, type Actors, type ErrorReply, type TestApp } from './helpers.js';
+
+const b64 = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url');
+
+function forge(alg: 'HS256' | 'none', secret: string, sub: string): string {
+  const now = Math.floor(Date.now() / 1000);
+  const unsigned = `${b64({ alg, typ: 'JWT' })}.${b64({ sub, role: 'admin', iss: 'tomato-live', aud: 'tomato-api', iat: now, exp: now + 600 })}`;
+  const signature = alg === 'none' ? '' : createHmac('sha256', secret).update(unsigned).digest('base64url');
+  return `${unsigned}.${signature}`;
+}
+
+describe('authentication and authorization', () => {
+  let t: TestApp;
+  let a: Actors;
+
+  beforeAll(async () => {
+    t = await startTestApp({ RIDER_OFFLINE_AFTER_MS: 60_000 });
+    a = await t.actors({ riders: 2, restaurants: 1, customers: 2 });
+  });
+  afterAll(() => t.close());
+
+  it('rejects a request without a token', async () => {
+    const res = await t.call<ErrorReply>('GET', '/api/auth/me');
+    expect(res.status).toBe(401);
+    expect(res.body.error.code).toBe('UNAUTHENTICATED');
+  });
+
+  it('rejects a token signed with another secret', async () => {
+    const token = forge('HS256', 'a-completely-different-secret-0123456789', a.customers[0].id);
+    expect((await t.call('GET', '/api/auth/me', { token })).status).toBe(401);
+  });
+
+  it('rejects an unsigned alg:none token', async () => {
+    const token = forge('none', '', a.customers[0].id);
+    expect((await t.call('GET', '/api/auth/me', { token })).status).toBe(401);
+  });
+
+  it('does not accept a token from the query string', async () => {
+    const res = await t.call('GET', `/api/auth/me?token=${a.customers[0].token}&access_token=${a.customers[0].token}`);
+    expect(res.status).toBe(401);
+  });
+
+  it("forbids reading another customer's order", async () => {
+    const order = await t.placeOrder(a.customers[0], a.restaurants[0]);
+    const own = await t.call('GET', `/api/orders/${order.id}`, { token: a.customers[0].token });
+    const other = await t.call<ErrorReply>('GET', `/api/orders/${order.id}`, { token: a.customers[1].token });
+    expect(own.status).toBe(200);
+    expect(other.status).toBe(403);
+    expect(other.body.error.code).toBe('FORBIDDEN');
+  });
+
+  it("forbids a rider from posting another rider's location", async () => {
+    const [riderA, riderB] = a.riders;
+    const res = await t.call('POST', `/api/riders/${riderB.id}/location`, { token: riderA.token, body: NEAR });
+    expect(res.status).toBe(403);
+  });
+
+  it("does not let a rider accept another rider's offer", async () => {
+    const [riderA, riderB] = a.riders;
+    const order = await t.paidOrder(a.customers[0], a.restaurants[0]);
+    await t.ping(riderB, order.pickup);
+    await t.ping(riderA, offset(order.pickup, 4000));
+    await t.setStatus(a.restaurants[0], order.id, 'READY');
+    const offer = await waitFor(async () => (await t.offers(riderB))[0]);
+
+    const viaVictimPath = await t.call('POST', `/api/riders/${riderB.id}/offers/${offer.offer_id}/accept`, { token: riderA.token });
+    const viaOwnPath = await t.call<ErrorReply>('POST', `/api/riders/${riderA.id}/offers/${offer.offer_id}/accept`, { token: riderA.token });
+    expect(viaVictimPath.status).toBe(403);
+    expect(viaOwnPath.status).toBe(404);
+    expect(viaOwnPath.body.error.code).toBe('OFFER_NOT_FOUND');
+  });
+
+  it('cannot self-register as admin', async () => {
+    const res = await t.call<ErrorReply>('POST', '/api/auth/register', {
+      body: { role: 'admin', name: 'Mallory', email: 'mallory@example.com', password: 'correct horse battery' },
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('VALIDATION_ERROR');
+  });
+
+  it('registers, logs in and rejects a wrong password or a duplicate email', async () => {
+    const account = { role: 'customer', name: 'Asha', email: `asha-${randomUUID()}@example.com`, password: 'correct horse battery' };
+    const registered = await t.call('POST', '/api/auth/register', { body: account });
+    expect(registered.status).toBe(201);
+    expect(registered.body.user).toEqual({ id: expect.any(String), role: 'customer', name: 'Asha', email: account.email });
+
+    const duplicate = await t.call<ErrorReply>('POST', '/api/auth/register', { body: account });
+    expect(duplicate.status).toBe(409);
+    expect(duplicate.body.error.code).toBe('EMAIL_TAKEN');
+
+    const login = await t.call('POST', '/api/auth/login', { body: { email: account.email, password: account.password } });
+    expect(login.status).toBe(200);
+    const me = await t.call('GET', '/api/auth/me', { token: login.body.token });
+    expect(me.body.user.id).toBe(registered.body.user.id);
+
+    const wrong = await t.call<ErrorReply>('POST', '/api/auth/login', { body: { email: account.email, password: 'not the password' } });
+    const unknown = await t.call<ErrorReply>('POST', '/api/auth/login', { body: { email: 'nobody@example.com', password: 'not the password' } });
+    expect([wrong.status, wrong.body.error.code]).toEqual([401, 'INVALID_CREDENTIALS']);
+    expect([unknown.status, unknown.body.error.code]).toEqual([401, 'INVALID_CREDENTIALS']);
+  });
+});
