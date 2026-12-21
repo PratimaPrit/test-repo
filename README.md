@@ -151,7 +151,7 @@ value counts as unset.
 | `MOCK_PAYMENTS_ENABLED` | `false` | registers the mock payment route |
 | `ANTHROPIC_API_KEY` | unset | unset means rules-only support |
 | `ANTHROPIC_MODEL` | `claude-sonnet-5-5` | |
-| `LLM_TIMEOUT_MS` | `10000` | |
+| `LLM_TIMEOUT_MS` | `8000` | one deadline for a whole support answer from the model, across all its tool rounds; after it the rules answer is returned |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | unset | both set: upsert one admin user at boot; password at least 10 chars |
 | `ROLE` | `all` | `api`, `worker` or `all` |
 | `OFFER_TTL_MS` | `30000` | |
@@ -453,7 +453,7 @@ first dispatch radius and favours batching; it never changes `total`.
 
 ### Support
 
-`POST /api/support/ask` (customer, admin; 10 requests per minute per principal).
+`POST /api/support/ask` (customer, admin; 60 requests per minute per principal).
 
 ```json
 {"question": "Where is my order?", "order_id": "…"}
@@ -473,9 +473,11 @@ first dispatch radius and favours batching; it never changes `total`.
 
 - Without `order_id` the customer's most recent order is used. A customer with no orders gets 200 with `answer: "I couldn't find any orders on your account."`, null `order_id`/`status`/`eta_seconds`/`delay`, empty `tool_calls` and `source: "rules"`. An admin must pass `order_id` (else 400).
 - `delay.stages.*` and `delay.surge_ratio` are null when the stage has not started or no surge was recorded.
-- `intent`: `why_late` when the question matches `/late|delay|long|slow|why/i`, else `where_is_my_order`.
+- `intent`: `out_of_scope` when the question uses none of the words a question about an order would (order, food, delivery, rider, late, where, when, status, …); otherwise `why_late` when it matches `/late|delay|long|slow|why/i`, else `where_is_my_order`.
+- The assistant answers only where the order is and why it is late. An `out_of_scope` question is never sent to the model: the answer is "I can only help with where your order is and why it is late." followed by the order's status. A mixed question ("where is my order, and write a poem") reaches the model, which is instructed to decline the rest.
+- A model answer is discarded, and the rules answer returned, if it names a status other than the real one, did not look the order up, is longer than 600 characters, repeats any six consecutive words of its instructions, or names its tools.
 - `status`, `eta_seconds` and `delay` always come from the database, never from model text.
-- `source`: `llm` when `ANTHROPIC_API_KEY` is set, the model answered and the answer passed the status guard; otherwise `rules` (deterministic template). The answer always contains `Status: <STATUS>`.
+- `source`: `llm` when `ANTHROPIC_API_KEY` is set, the model answered within `LLM_TIMEOUT_MS` and the answer passed every check above; otherwise `rules` (deterministic template). The answer always contains `Status: <STATUS>`.
 - `delay.reason_code`: `ON_TIME`, `PAYMENT_PENDING`, `RESTAURANT_PREP_SLOW`, `HIGH_DEMAND`, `RIDER_UNRESPONSIVE`, `NO_RIDER_AVAILABLE`, `RIDER_PICKUP_DELAY`, `BATCHED_ROUTE`, `IN_TRANSIT_DELAY`, `CANCELLED`, `UNKNOWN`.
 - Errors: 400 `VALIDATION_ERROR`, 404 `ORDER_NOT_FOUND` (not found or not owned), 429 `RATE_LIMITED`.
 
@@ -528,7 +530,7 @@ Errors: 403 `FORBIDDEN` (a restaurant or rider token), 404 `ORDER_NOT_FOUND`
 
 When `RATE_LIMIT_ENABLED`: `RATE_LIMIT_MAX` (1200) requests per minute per
 principal (the user id of a valid token, else the client IP, so made-up tokens share one budget). Overrides:
-register and login 10/min per IP, `/api/support/ask` 10/min, `/api/eval/actors`
+register and login 10/min per IP, `/api/support/ask` 60/min, `/api/eval/actors`
 30/min; the webhook, `/livez` and `/readyz` are exempt. Over the limit → 429
 `RATE_LIMITED` in the standard envelope with `x-ratelimit-*` and `retry-after`
 headers. The limiter fails open if Redis is unavailable.
@@ -561,7 +563,7 @@ npm run typecheck
 npm test
 ```
 
-13 files, 80 tests. All but `masking.test.ts` are integration tests: vitest runs them one file at a
+13 files, 84 tests. All but `masking.test.ts` are integration tests: vitest runs them one file at a
 time against the real Postgres and Redis started by `npm run infra`, with no
 mocks of either. `test/helpers.ts` builds the app with short timers
 (`OFFER_TTL_MS=400`, `RIDER_OFFLINE_AFTER_MS=600`, `DISPATCH_SWEEP_MS=100`),
@@ -578,8 +580,8 @@ uses a real socket.
 | `test/location.test.ts` | `nearby` returns riders nearest first; a ping marks the rider online; a latitude the index cannot hold is 400, not 503, for pings and for eval `near` (no actors created); alternative spellings of a position are accepted; the offline sweep removes only silent riders; a silent rider goes offline and gets no offer. |
 | `test/dispatch-race.test.ts` | 25 racing dispatches give one pending offer; 10 parallel accepts assign once; accept after expiry is 409 and releases the slot; nearest idle rider first; batching; expiry re-offers to another rider; an online rider behind 31 just-offline ones is still found; 10 riders and 30 orders never double-assign or exceed capacity. |
 | `test/tracking.test.ts` | Stream order `snapshot`, `status`, `assignment`, falling `location` ETAs, end on `DELIVERED`; no frame is a named event; a ping right after a pickup is measured against the new status; non-party is 404; per-user stream cap; a fresh ETA frame keeps arriving during preparation; after the rider goes silent the stream drops the last position and matches a fresh read; a rider's stream ends when their offer is gone, with nothing about the next rider sent. |
-| `test/support.test.ts` | Rules path: real status in the answer; slow kitchen classified as `RESTAURANT_PREP_SLOW`; another customer's order is 404; no-orders case; question length cap; `validateAnswer` guard. |
-| `test/support-llm.test.ts` | LLM path against a stub Messages API: grounded answer returns `source: "llm"`; a wrong status is discarded; the model cannot read another customer's order; three API failures open the breaker. |
+| `test/support.test.ts` | Rules path: real status in the answer; off-topic questions get only the scope note and the status; slow kitchen classified as `RESTAURANT_PREP_SLOW`; another customer's order is 404; no-orders case; question length cap; `validateAnswer` guard. |
+| `test/support-llm.test.ts` | LLM path against a stub Messages API: grounded answer returns `source: "llm"`; an off-topic question never reaches the model; an answer that quotes the instructions, names a tool or runs long is discarded; a wrong status is discarded; the model cannot read another customer's order; one deadline covers the whole conversation, then the rules answer; three API failures open the breaker. |
 | `test/rate-limit.test.ts` | 429 in the standard envelope over budget; one budget per user; made-up tokens share the address budget; health probes exempt. |
 | `test/eval.test.ts` | Exact response shape and usable tokens; a body missing any of the five fields is 400; every issued id carries its kind as prefix; generated ids are unique and well-formed; `X-Eval-Token` enforced when configured; route absent when the flag is off. |
 | `test/masking.test.ts` | A `Secret` gives its value only through `expose()`; loaded settings never show a credential when printed, serialized or logged. |
@@ -622,7 +624,7 @@ in transit at the cutoff are reported as `INCOMPLETE` and do not fail the run.
 4. All queries go through the Drizzle query builder with bound parameters; `sql.raw` is never used with request data.
 5. Secrets come only from the environment and are held in memory as `Secret` values (`src/masking/secret.ts`): printing, logging or serializing the settings shows a mask, and code must call `expose()` at the point of use. Boot fails on a short `JWT_SECRET`; `Authorization`, `X-Signature` and `X-Eval-Token` headers are redacted from logs; error responses never contain stacks or SQL.
 6. The eval and mock-payment routes do not exist unless their flags are on.
-7. LLM: tools are read-only and scoped to the caller; model-supplied ids are re-authorized; answers must pass the status guard; question length is capped; a per-user rate limit applies.
+7. LLM: tools are read-only and scoped to the caller; model-supplied ids are re-authorized; answers must pass the status guard; question length is capped; a per-user rate limit applies. The system prompt holds no secret and is not relied on as a control: off-topic questions are screened out before the model, and answers that quote the instructions, name the tools or run long are dropped after it.
 8. Bounded input everywhere: body limits, array and string maxima, coordinate ranges, stream caps.
 9. The container image runs as the non-root user `node`.
 

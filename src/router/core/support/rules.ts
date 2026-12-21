@@ -15,14 +15,18 @@ const STATUS_SENTENCE: Record<OrderStatus, string> = {
 
 const minutes = (seconds: number) => Math.max(1, Math.round(seconds / 60));
 
-// An answer is acceptable only if the one status it names is the real one.
+// three short sentences fit well inside this; anything longer is the model doing something other than answering
+const MAX_ANSWER_CHARS = 600;
+const OUT_OF_SCOPE = 'I can only help with where your order is and why it is late';
+
+// An answer is acceptable only if it is short and the one status it names is the real one.
 export function validateAnswer(answer: string, status: OrderStatus): boolean {
   const named = new Set(answer.match(STATUS_PATTERN));
-  return named.size === 1 && named.has(status);
+  return answer.length <= MAX_ANSWER_CHARS && named.size === 1 && named.has(status);
 }
 
 export function rulesAnswer(report: OrderStatusReport, delay: DelayAnalysis, intent: SupportIntent): string {
-  const parts = [`Status: ${report.status}`, STATUS_SENTENCE[report.status]];
+  const parts = [...(intent === 'out_of_scope' ? [OUT_OF_SCOPE] : []), `Status: ${report.status}`, STATUS_SENTENCE[report.status]];
   if (report.eta_seconds !== null && report.eta_seconds > 0) {
     parts.push(`Estimated arrival in about ${minutes(report.eta_seconds)} min`);
   }

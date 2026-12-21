@@ -16,7 +16,7 @@ export const server =
       '/api/support/ask',
       {
         preParsing: supportWrite.guard(state),
-        config: { rateLimit: { max: 10 } },
+        config: { rateLimit: { max: 60 } },
         schema: {
           tags: ['support'],
           operationId: 'SupportAsk' satisfies Flow, summary: 'Ask where an order is or why it is late',

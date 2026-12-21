@@ -4,14 +4,23 @@ import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.
 import type { Order } from '../../domain_models/order.js';
 import { findOrder, findRecentOrdersOfCustomer } from '../../storage_impl/orders.js';
 import type { AppState } from '../routes/app.js';
+import { revealsInstructions } from './support/llm.js';
 import { rulesAnswer, validateAnswer } from './support/rules.js';
 import { makeTools, type SupportCaller, type SupportTools } from './support/tools.js';
 import type { OrderId } from '../../common_utils/id_type.js';
 
 type SupportDeps = Pick<AppState, 'store' | 'locations' | 'llm'>;
 
+// The words a question about an order's whereabouts or lateness can be expected to use. A question with none of
+// them is answered from the rules and never reaches the model, so it cannot be used to make the model do other work.
+const ABOUT_THE_ORDER =
+  /order|food|meal|deliver|rider|driver|courier|restaurant|kitchen|late|delay|slow|long|eta|arriv|status|track|where|when|far|coming|reach|wait|pick|ready|cancel|refund|yet/i;
 const LATE_QUESTION = /late|delay|long|slow|why/i;
-const intentOf = (question: string): SupportIntent => (LATE_QUESTION.test(question) ? 'why_late' : 'where_is_my_order');
+
+function intentOf(question: string): SupportIntent {
+  if (!ABOUT_THE_ORDER.test(question)) return 'out_of_scope';
+  return LATE_QUESTION.test(question) ? 'why_late' : 'where_is_my_order';
+}
 
 async function resolveOrder(state: SupportDeps, caller: SupportCaller, orderId: OrderId | undefined): Promise<Order | undefined> {
   const { conn } = state.store;
@@ -54,10 +63,10 @@ export async function ask(state: SupportDeps, caller: SupportCaller, question: s
   if ('error' in report || 'error' in delay) throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
   const answered = { order_id: order.id, status: report.status, eta_seconds: report.eta_seconds, intent, delay };
 
-  if (state.llm) {
+  if (state.llm && intent !== 'out_of_scope') {
     const tools = makeTools(state, caller);
     const text = await state.llm.answer({ question, orderId: order.id, tools });
-    if (text !== null && validateAnswer(text, report.status) && lookedUp(tools, order.id)) {
+    if (text !== null && validateAnswer(text, report.status) && lookedUp(tools, order.id) && !revealsInstructions(text)) {
       return { ...answered, answer: text, source: 'llm', tool_calls: [...tools.calls] };
     }
   }

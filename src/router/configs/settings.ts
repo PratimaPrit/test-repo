@@ -17,7 +17,7 @@ const SettingsSchema = Type.Object({
   MOCK_PAYMENTS_ENABLED: Type.Boolean({ default: false }),
   ANTHROPIC_API_KEY: Type.Optional(Type.String()),
   ANTHROPIC_MODEL: Type.String({ default: 'claude-sonnet-5-5' }),
-  LLM_TIMEOUT_MS: Type.Integer({ minimum: 100, default: 10000 }),
+  LLM_TIMEOUT_MS: Type.Integer({ minimum: 100, default: 8000 }),
   ADMIN_EMAIL: Type.Optional(Type.String()),
   ADMIN_PASSWORD: Type.Optional(Type.String({ minLength: 10 })),
   ROLE: literalUnion(['all', 'api', 'worker'], { default: 'all' }),
