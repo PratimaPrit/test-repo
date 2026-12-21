@@ -282,7 +282,7 @@ Order object (returned by every order route):
 ```
 
 `status`: `PLACED`, `ACCEPTED`, `READY`, `PICKED_UP`, `DELIVERED`, `CANCELLED`.
-`payment_status`: `pending`, `paid`, `failed`.
+`payment_status`: `pending`, `paid`, `failed`, `refund_due` (money was received for an order that is cancelled).
 
 `POST /api/orders` (customer). Header `Idempotency-Key` (1..255 chars) is optional: with it the create is safe to retry, without it every request creates a new order.
 
@@ -315,8 +315,10 @@ time. Errors: 404 `ORDER_NOT_FOUND` (unknown id, or the caller is not a party).
 | `CANCELLED` | `READY` | owning restaurant, admin | |
 | `CANCELLED` | `PICKED_UP` | admin | |
 
-- Checks run in this order: order exists and the caller is a party (else 404 `ORDER_NOT_FOUND`) → target equals current status (200, unchanged) → transition is legal (409 `ILLEGAL_TRANSITION`, `details: [{from, to, allowed}]`) → role rule (403) → guards.
-- A successful payment webhook moves `PLACED → ACCEPTED` automatically; a later restaurant `ACCEPTED` call is a 200 no-op.
+- Checks run in this order: order exists and the caller is a party (else 404 `ORDER_NOT_FOUND`) → the move is legal (else 409 `ILLEGAL_TRANSITION`, `details: [{from, to, allowed}]`) → the caller's role may make it (else 403) → guards.
+- Repeating the current status is a retry and returns 200 with the order unchanged, but only while the order is still moving and only from a role that may make that move. Repeating `DELIVERED` or `CANCELLED` on a finished order is 409; a customer repeating `READY` is 403.
+- A successful payment webhook moves `PLACED → ACCEPTED` automatically; a later restaurant `ACCEPTED` call is such a retry and returns 200.
+- Cancelling an order that was paid for sets `payment_status` to `refund_due`.
 - `READY` enqueues dispatch. Rider assignment does not change `status`; the order stays `READY` with `rider_id` set until `PICKED_UP`.
 - Unknown status value → 400 `VALIDATION_ERROR`.
 
@@ -377,7 +379,7 @@ Body:
 ```
 
 - `id` 1..255 chars (the dedupe key), `type` 1..100 chars, `data.order_id` uuid, `data.amount` number 0..1000000000.
-- `payment.succeeded`: sets `payment_status = paid`, `paid_at`, and moves a `PLACED` order to `ACCEPTED`.
+- `payment.succeeded`: sets `payment_status = paid`, `paid_at`, and moves a `PLACED` order to `ACCEPTED`. For a `CANCELLED` order it is recorded but the order is never marked paid: `payment_status` becomes `refund_due` and the order stays cancelled.
 - `payment.failed`: sets `payment_status = failed` when currently `pending`.
 - Any other `type` is stored with no effect.
 - 200 `{"received": true}`.
@@ -553,7 +555,7 @@ npm run typecheck
 npm test
 ```
 
-12 files, 68 tests. They are integration tests: vitest runs them one file at a
+12 files, 70 tests. They are integration tests: vitest runs them one file at a
 time against the real Postgres and Redis started by `npm run infra`, with no
 mocks of either. `test/helpers.ts` builds the app with short timers
 (`OFFER_TTL_MS=400`, `RIDER_OFFLINE_AFTER_MS=600`, `DISPATCH_SWEEP_MS=100`),
@@ -564,7 +566,7 @@ uses a real socket.
 | File | Covers |
 |---|---|
 | `test/auth.test.ts` | Missing, foreign-secret, `alg: none` and query-string tokens are 401, also when the body is invalid; a v7 or nil UUID that matches nothing is 404; the role permission matrix (a role without the route's permission is 403); cross-customer and cross-rider access is refused; no admin self-registration; register, login, duplicate email. |
-| `test/state-machine.test.ts` | Full legal path to `DELIVERED`; illegal jumps are 409; unpaid accept is 402; customer cancel only before `READY`; repeat of the current status is a no-op; cancel frees the rider. |
+| `test/state-machine.test.ts` | Full legal path to `DELIVERED`; illegal jumps are 409; unpaid accept is 402; customer cancel only before `READY`; a repeat of the current status is 200 only for a role that may make the move and 409 on a finished order; cancelling a paid order leaves `refund_due`; cancel frees the rider. |
 | `test/idempotency.test.ts` | 20 parallel creates with one key give one order; same key with another body is 422; no header creates a new order each time; alias field names and numeric `total`. |
 | `test/payments.test.ts` | Valid signature accepts and pays the order; flipped digit, altered body, old timestamp and missing header are 401; a repeated event id is processed once; unknown order is 404 and does not consume the id; malformed signed event is 400. |
 | `test/location.test.ts` | `nearby` returns riders nearest first; a ping marks the rider online; out-of-range coordinates are 400; a silent rider goes offline and gets no offer. |
@@ -633,7 +635,7 @@ Behaviours the brief does not specify, chosen as follows. Each is a one-line cha
 - `/api/eval/actors` returns **200**.
 - An order the caller is not a party to is **404**, the same as an unknown id, so order ids cannot be probed.
 - `Idempotency-Key` is optional on `POST /api/orders`; a request without it is accepted and not deduplicated.
-- A successful payment webhook moves `PLACED → ACCEPTED` automatically, and a later restaurant `ACCEPTED` call is a 200 no-op. This satisfies both readings of "only accept the order after payment succeeds".
+- A successful payment webhook moves `PLACED → ACCEPTED` automatically, and a later restaurant `ACCEPTED` call is a retry that returns 200. This satisfies both readings of "only accept the order after payment succeeds".
 - Only location pings keep a rider online. Eval-created riders start online at a random point near `near` for 60 s.
 - The webhook `amount` is stored, not compared with `total` (its unit is unspecified).
 - ETA uses straight-line distance × 1.3 at 6.9 m/s plus fixed dwell times; there is no road routing.

@@ -33,6 +33,11 @@ describe('order state machine', () => {
     expect(delivered.status).toBe(200);
     expect(delivered.body).toMatchObject({ status: 'DELIVERED', rider_id: rider.id, eta_seconds: 0 });
     expect(await activeCount(rider.id)).toBe(0);
+
+    const again = await t.setStatus(rider, placed.id, 'DELIVERED');
+    expect([again.status, (again.body as ErrorReply).error.code]).toEqual([409, 'ILLEGAL_TRANSITION']);
+    expect((again.body as ErrorReply).error.details).toEqual([{ from: 'DELIVERED', to: 'DELIVERED', allowed: [] }]);
+    expect(await activeCount(rider.id)).toBe(0);
   });
 
   it('rejects illegal jumps with 409 ILLEGAL_TRANSITION', async () => {
@@ -62,7 +67,13 @@ describe('order state machine', () => {
     const [customer, restaurant] = [a.customers[0], a.restaurants[0]];
     const early = await t.paidOrder(customer, restaurant);
     const cancelled = await t.setStatus(customer, early.id, 'CANCELLED', 'changed my mind');
-    expect(cancelled.body).toMatchObject({ status: 'CANCELLED', cancel_reason: 'changed my mind', eta_seconds: null });
+    // it was already paid for, so the money is now owed back
+    expect(cancelled.body).toMatchObject({
+      status: 'CANCELLED',
+      payment_status: 'refund_due',
+      cancel_reason: 'changed my mind',
+      eta_seconds: null,
+    });
 
     const ready = await t.paidReadyOrder(customer, restaurant);
     const late = await t.setStatus(customer, ready.id, 'CANCELLED');
@@ -70,12 +81,31 @@ describe('order state machine', () => {
     await t.setStatus(restaurant, ready.id, 'CANCELLED');
   });
 
-  it('treats a repeat of the current status as a no-op', async () => {
-    const ready = await t.paidReadyOrder(a.customers[0], a.restaurants[0]);
-    const again = await t.setStatus(a.restaurants[0], ready.id, 'ready');
-    expect(again.status).toBe(200);
-    expect(again.body.ready_at).toBe(ready.ready_at);
-    await t.setStatus(a.restaurants[0], ready.id, 'CANCELLED');
+  it('accepts a repeat of the current status only from a role that may make that move', async () => {
+    const [customer, restaurant] = [a.customers[0], a.restaurants[0]];
+    const paid = await t.paidOrder(customer, restaurant);
+    // the webhook already accepted it; the restaurant confirming is a retry, not an error
+    const confirm = await t.setStatus(restaurant, paid.id, 'ACCEPTED');
+    expect([confirm.status, confirm.body.status]).toEqual([200, 'ACCEPTED']);
+
+    const ready = (await t.setStatus(restaurant, paid.id, 'READY')).body;
+    const again = await t.setStatus(restaurant, paid.id, 'ready');
+    expect([again.status, again.body.ready_at]).toEqual([200, ready.ready_at]);
+
+    const notTheirs = await t.setStatus(customer, paid.id, 'READY');
+    expect([notTheirs.status, (notTheirs.body as ErrorReply).error.code]).toEqual([403, 'FORBIDDEN']);
+    await t.setStatus(restaurant, paid.id, 'CANCELLED');
+  });
+
+  it('rejects a repeat on a finished order', async () => {
+    const [customer, restaurant] = [a.customers[0], a.restaurants[0]];
+    const order = await t.placeOrder(customer, restaurant);
+    expect((await t.setStatus(customer, order.id, 'CANCELLED')).status).toBe(200);
+
+    const again = await t.setStatus(customer, order.id, 'CANCELLED');
+    expect([again.status, (again.body as ErrorReply).error.code]).toEqual([409, 'ILLEGAL_TRANSITION']);
+    const placedAgain = await t.setStatus(customer, (await t.placeOrder(customer, restaurant)).id, 'PLACED');
+    expect([placedAgain.status, (placedAgain.body as ErrorReply).error.code]).toEqual([409, 'ILLEGAL_TRANSITION']);
   });
 
   it('frees the rider when an assigned order is cancelled', async () => {

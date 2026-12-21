@@ -1,7 +1,7 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { AUTH_ERRORS, BEARER, IdParams, withErrors } from '../../api_models/common.js';
 import { TrackingEvent } from '../../api_models/tracking.js';
-import { TERMINAL_STATUSES } from '../../common_enums/enums.js';
+import { isInTerminalState } from '../../common_enums/enums.js';
 import type { Flow } from '../../common_enums/flow.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
 import { getOrderFor } from '../core/orders.js';
@@ -105,7 +105,7 @@ export const server =
 
         const snapshot = await state.hub.snapshot(orderId);
         if (!snapshot) return void stream.end();
-        send(snapshot, TERMINAL_STATUSES.includes(snapshot.status));
+        send(snapshot, isInTerminalState(snapshot.status));
         const held = backlog;
         backlog = null;
         for (const [event, final] of held) if (!stream.writableEnded) send(event, final);

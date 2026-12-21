@@ -54,7 +54,7 @@ The full contract is in the root `README.md`. The entry points that shape the de
 | Endpoint | Shape | Why it matters |
 |---|---|---|
 | `POST /api/orders` | header `Idempotency-Key`; body `{restaurant_id, items?, total?, dropoff?}` → 201 order | **Idempotency key**: unique index `(customer_id, idempotency_key)`; a replay with the same body hash returns 201 with the same order and `Idempotent-Replayed: true`; a different body is 422 `IDEMPOTENCY_KEY_REUSED`. |
-| `POST /api/orders/:id/status` | `{status, reason?}` → 200 order | The only write path for the **state machine**. Repeating the current status is a 200 no-op. |
+| `POST /api/orders/:id/status` | `{status, reason?}` → 200 order | The only write path for the **state machine**. Repeating the current status is a 200 retry while the order is moving, 409 once it is finished. |
 | `POST /api/payments/webhook` | header `X-Signature: t=<unix s>,v1=<hex HMAC-SHA256(secret, "<t>." + raw body)>`; body `{id, type, data: {order_id, amount}}` → 200 `{received: true}` | **Idempotent consumer**: `payment_events.id` primary key dedupes provider retries. The body stays an unparsed Buffer in the route's own scope until the signature is verified in `preValidation`; only then is it parsed and validated. |
 | `POST /api/riders/:id/location` | `{lat, lng}` → 200 `{ok, online, ts}` | Hot path: JWT verify, rate-limit check, one Redis pipeline, no SQL. |
 | `GET /api/riders/:id/offers`, `POST /api/riders/:id/offers/:offerId/accept` | → `{offers: [...]}` / `{offer_id, order_id, status: 'ACCEPTED', order}` | Riders pull offers; accept is idempotent and is the confirm step of the reservation. |
@@ -175,11 +175,12 @@ stateDiagram-v2
   CANCELLED --> [*]
 ```
 
-`transition` checks, in order: order exists and the actor is a party (else 404 `ORDER_NOT_FOUND`) → target
-equals current status (return unchanged) → target is legal (409
-`ILLEGAL_TRANSITION`) → role rule (403) → guards (402 `PAYMENT_REQUIRED`, 409
+`transition` checks, in order: order exists and the actor is a party (else 404 `ORDER_NOT_FOUND`) → the
+move is legal (else 409 `ILLEGAL_TRANSITION`) → role rule (403) → guards (402 `PAYMENT_REQUIRED`, 409
 `NO_RIDER_ASSIGNED`). Legality is checked before role so an illegal jump is always
-409. Rider assignment does not change the order status: an assigned order stays
+409. A repeat of the current status counts as legal only while the order is not in a terminal state
+(`isInTerminalState` in `src/common_enums/enums.ts`, an exhaustive switch over every status) and is held
+to the same role rule; it then returns the order unchanged. Rider assignment does not change the order status: an assigned order stays
 `READY` until the rider posts `PICKED_UP`.
 
 Patterns in use, and where:

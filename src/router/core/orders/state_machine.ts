@@ -1,8 +1,11 @@
-import type { EnteredOrderStatus, OrderStatus } from '../../../common_enums/enums.js';
+import type { EnteredOrderStatus, OrderStatus, TerminalOrderStatus } from '../../../common_enums/enums.js';
 import type { Actor } from '../../../domain_models/actor.js';
 import type { Order } from '../../../domain_models/order.js';
 
-export const TRANSITIONS: Record<OrderStatus, readonly EnteredOrderStatus[]> = {
+// The type forbids an exit from a terminal status: giving DELIVERED or CANCELLED a target does not compile.
+export const TRANSITIONS: {
+  [S in OrderStatus]: S extends TerminalOrderStatus ? readonly [] : readonly EnteredOrderStatus[];
+} = {
   PLACED: ['ACCEPTED', 'CANCELLED'],
   ACCEPTED: ['READY', 'CANCELLED'],
   READY: ['PICKED_UP', 'CANCELLED'],

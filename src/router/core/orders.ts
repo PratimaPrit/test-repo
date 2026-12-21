@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { OrderCreateRequest } from '../../api_models/orders.js';
-import { TERMINAL_STATUSES, type EnteredOrderStatus, type OrderStatus } from '../../common_enums/enums.js';
+import { isInTerminalState, type EnteredOrderStatus, type OrderStatus } from '../../common_enums/enums.js';
 import { travelSeconds, type Point } from '../../common_utils/geo.js';
 import type { Actor, UserActor } from '../../domain_models/actor.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
@@ -124,7 +124,7 @@ export interface TrackingContext {
 }
 
 export async function trackingContext(state: Pick<AppState, 'store' | 'locations'>, order: Order): Promise<TrackingContext> {
-  if (order.riderId === null || TERMINAL_STATUSES.includes(order.status)) return { riderPos: null, siblings: [] };
+  if (order.riderId === null || isInTerminalState(order.status)) return { riderPos: null, siblings: [] };
   const [riderPos, active] = await Promise.all([
     state.locations.position(order.riderId),
     findActiveOrdersOfRider(state.store.conn, order.riderId),
@@ -160,17 +160,21 @@ export function transition(
     if (!order) throw notFound();
     const party = partyOf(order, actor);
     if (party === null) throw notFound();
-    if (target === order.status) return order;
+    // Repeating the current status is a safe retry only while the order is still moving:
+    // a finished order cannot be delivered or cancelled "again".
+    const repeat = target === order.status;
+    const legal = repeat ? !isInTerminalState(order.status) : canMove(order.status, target);
     // legality before role, so an illegal jump is a 409 for every caller
-    if (!canMove(order.status, target)) {
+    if (target === 'PLACED' || !legal) {
       throw new ApiErrorResponse('ILLEGAL_TRANSITION', `Cannot move an order from ${order.status} to ${target}`, [
         { from: order.status, to: target, allowed: TRANSITIONS[order.status] },
       ]);
     }
+    // a repeat is held to the same role rule, so nobody is told a move they may not make succeeded
     if (!performers(order.status, target).includes(party)) {
       throw new ApiErrorResponse('FORBIDDEN', `A ${party} may not move this order to ${target}`);
     }
-    return applyTransition(tx, order, target, actor, reason);
+    return repeat ? order : applyTransition(tx, order, target, actor, reason);
   });
 }
 
@@ -190,7 +194,9 @@ export async function applyTransition(
     throw new ApiErrorResponse('NO_RIDER_ASSIGNED', 'No rider is assigned to this order yet');
   }
 
-  const cancellation = target === 'CANCELLED' ? { reason: reason ?? null, by: actor.role } : undefined;
+  // cancelling an order that was paid for leaves money to give back
+  const cancellation =
+    target === 'CANCELLED' ? { reason: reason ?? null, by: actor.role, refundDue: order.paymentStatus === 'paid' } : undefined;
   const updated = await setOrderStatus(tx, order.id, target, cancellation);
 
   if (target === 'READY') await insertOutbox(tx, 'dispatch.requested', { order_id: order.id });

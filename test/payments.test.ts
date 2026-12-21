@@ -84,6 +84,22 @@ describe('payment webhook', () => {
     expect(n).toBe(0);
   });
 
+  it('never marks a cancelled order paid: a late payment becomes a refund that is due', async () => {
+    const order = await t.placeOrder(a.customers[0], a.restaurants[0]);
+    await t.setStatus(a.customers[0], order.id, 'CANCELLED');
+    const event = succeeded(order.id);
+
+    const res = await t.webhook(event);
+    expect([res.status, res.body]).toEqual([200, { received: true }]);
+    expect(await statusOf(order.id)).toMatchObject({ status: 'CANCELLED', payment_status: 'refund_due', accepted_at: null });
+
+    const recorded = await t.state.store.conn
+      .select({ meta: orderEvents.meta })
+      .from(orderEvents)
+      .where(and(eq(orderEvents.orderId, order.id), eq(orderEvents.type, 'payment')));
+    expect(recorded).toEqual([{ meta: { event_id: event.id, amount: 180, outcome: 'payment_after_cancel' } }]);
+  });
+
   it('rejects a signed but malformed event', async () => {
     const res = await t.webhook({ id: 'evt_bad', type: 'payment.succeeded', data: { order_id: 'not-a-uuid', amount: -1 } });
     expect([res.status, (res.body as ErrorReply).error.code]).toEqual([400, 'VALIDATION_ERROR']);

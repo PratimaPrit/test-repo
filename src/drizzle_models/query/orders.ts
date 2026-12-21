@@ -14,6 +14,8 @@ const ENTERED_AT = {
 export interface Cancellation {
   reason: string | null;
   by: ActorRole;
+  // the order was paid for, so its payment status moves to refund_due in the same statement
+  refundDue: boolean;
 }
 
 export interface Box {
@@ -58,6 +60,7 @@ export async function setOrderStatus(tx: Transaction, orderId: string, status: E
       [ENTERED_AT[status]]: now,
       updatedAt: now,
       ...(cancellation && { cancelReason: cancellation.reason, cancelledBy: cancellation.by }),
+      ...(cancellation?.refundDue && { paymentStatus: 'refund_due' as const }),
     })
     .where(eq(orders.id, orderId))
     .returning();
@@ -71,6 +74,14 @@ export async function markOrderPaid(tx: Transaction, orderId: string): Promise<O
     .where(eq(orders.id, orderId))
     .returning();
   return row;
+}
+
+// Money arrived for an order that will not be fulfilled. paid_at keeps the first time money was received.
+export async function markOrderRefundDue(tx: Transaction, orderId: string): Promise<void> {
+  await tx
+    .update(orders)
+    .set({ paymentStatus: 'refund_due', paidAt: sql`coalesce(${orders.paidAt}, now())`, updatedAt: now })
+    .where(eq(orders.id, orderId));
 }
 
 export async function markOrderPaymentFailed(tx: Transaction, orderId: string): Promise<void> {

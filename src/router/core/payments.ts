@@ -3,7 +3,7 @@ import type { IncomingWebhookEvent } from '../../api_models/payments.js';
 import { SYSTEM, type UserActor } from '../../domain_models/actor.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
 import { insertOrderEvent } from '../../storage_impl/order_events.js';
-import { findOrder, lockOrder, markOrderPaid, markOrderPaymentFailed } from '../../storage_impl/orders.js';
+import { findOrder, lockOrder, markOrderPaid, markOrderPaymentFailed, markOrderRefundDue } from '../../storage_impl/orders.js';
 import { recordPaymentEvent } from '../../storage_impl/payment_events.js';
 import type { AppState } from '../routes/app.js';
 import { applyTransition } from './orders.js';
@@ -26,9 +26,16 @@ export function handleEvent(state: Pick<AppState, 'store'>, event: IncomingWebho
       const order = await lockOrder(tx, orderId);
       // throwing rolls back the event row too, so the provider's retry is processed once the order exists
       if (!order) throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found');
-      const paid = order.paymentStatus === 'paid' ? order : await markOrderPaid(tx, orderId);
-      await insertOrderEvent(tx, { orderId, type: 'payment', actor: SYSTEM, meta: { event_id: event.id, amount: event.data.amount } });
-      if (paid.status === 'PLACED') await applyTransition(tx, paid, 'ACCEPTED', SYSTEM);
+      const meta = { event_id: event.id, amount: event.data.amount };
+      if (order.status === 'CANCELLED') {
+        // the order stays cancelled and is never marked paid: the money is owed back
+        await markOrderRefundDue(tx, orderId);
+        await insertOrderEvent(tx, { orderId, type: 'payment', actor: SYSTEM, meta: { ...meta, outcome: 'payment_after_cancel' } });
+      } else {
+        const paid = order.paymentStatus === 'paid' ? order : await markOrderPaid(tx, orderId);
+        await insertOrderEvent(tx, { orderId, type: 'payment', actor: SYSTEM, meta });
+        if (paid.status === 'PLACED') await applyTransition(tx, paid, 'ACCEPTED', SYSTEM);
+      }
     } else if (event.type === 'payment.failed') {
       await markOrderPaymentFailed(tx, orderId);
     }

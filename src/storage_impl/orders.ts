@@ -30,6 +30,7 @@ export {
   findOtherActiveOrderIds,
   findUndispatchedOrderIds,
   markOrderPaymentFailed,
+  markOrderRefundDue,
   recordSurge,
   setBatch,
 } from '../drizzle_models/query/orders.js';

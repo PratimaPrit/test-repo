@@ -1,6 +1,7 @@
 export const ROLES = ['customer', 'restaurant', 'rider', 'admin'] as const;
 export const ORDER_STATUSES = ['PLACED', 'ACCEPTED', 'READY', 'PICKED_UP', 'DELIVERED', 'CANCELLED'] as const;
-export const PAYMENT_STATUSES = ['pending', 'paid', 'failed'] as const;
+// refund_due: money was received for an order that is cancelled, so it is owed back
+export const PAYMENT_STATUSES = ['pending', 'paid', 'failed', 'refund_due'] as const;
 export const OFFER_STATUSES = ['PENDING', 'ACCEPTED', 'EXPIRED', 'CANCELLED'] as const;
 export const ORDER_EVENT_TYPES = ['status', 'assignment', 'payment', 'offer'] as const;
 export const ACTOR_ROLES = [...ROLES, 'system'] as const;
@@ -40,4 +41,19 @@ export type SupportIntent = (typeof SUPPORT_INTENTS)[number];
 export type AnswerSource = (typeof ANSWER_SOURCES)[number];
 export type DelayReason = (typeof DELAY_REASONS)[number];
 
-export const TERMINAL_STATUSES: readonly OrderStatus[] = ['DELIVERED', 'CANCELLED'];
+export type TerminalOrderStatus = Extract<OrderStatus, 'DELIVERED' | 'CANCELLED'>;
+
+// Whether an order is finished: nothing may happen to it any more. The switch names every status on purpose,
+// so a status added later does not compile until it is classified here.
+export function isInTerminalState(status: OrderStatus): status is TerminalOrderStatus {
+  switch (status) {
+    case 'DELIVERED':
+    case 'CANCELLED':
+      return true;
+    case 'PLACED':
+    case 'ACCEPTED':
+    case 'READY':
+    case 'PICKED_UP':
+      return false;
+  }
+}

@@ -1,5 +1,5 @@
 import type { TrackingEvent } from '../../../api_models/tracking.js';
-import { TERMINAL_STATUSES, type TrackEventType } from '../../../common_enums/enums.js';
+import { isInTerminalState, type TrackEventType } from '../../../common_enums/enums.js';
 import type { Point } from '../../../common_utils/geo.js';
 import type { Order } from '../../../domain_models/order.js';
 import { findOrder } from '../../../storage_impl/orders.js';
@@ -35,8 +35,6 @@ interface Entry {
 
 type HubState = Pick<AppState, 'store' | 'redis' | 'locations' | 'log'>;
 
-const isTerminal = (order: Order) => TERMINAL_STATUSES.includes(order.status);
-
 function toEvent(type: TrackEventType, { order, siblings, riderPos }: Loaded): TrackingEvent {
   const etaSeconds = estimate(order, riderPos, siblings, Date.now());
   return {
@@ -69,7 +67,7 @@ export function makeHub(state: HubState): TrackingHub {
     const order = await findOrder(state.store.conn, orderId);
     if (!order) return undefined;
     const context = await trackingContext(state, order);
-    reindex(orderId, entry.loaded?.order.riderId, isTerminal(order) ? null : order.riderId);
+    reindex(orderId, entry.loaded?.order.riderId, isInTerminalState(order.status) ? null : order.riderId);
     entry.loaded = { order, ...context };
     return entry.loaded;
   }
@@ -92,7 +90,7 @@ export function makeHub(state: HubState): TrackingHub {
           if (!entry) return;
           void enqueue(entry, async () => {
             const loaded = await reload(orderId, entry);
-            if (loaded) emit(entry, toEvent(signal.type, loaded), isTerminal(loaded.order));
+            if (loaded) emit(entry, toEvent(signal.type, loaded), isInTerminalState(loaded.order.status));
           });
         },
         onRiderLocation(riderId, at) {
