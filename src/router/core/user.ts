@@ -7,7 +7,7 @@ import { findUser, findUserByEmail, insertUser, upsertAdmin } from '../../storag
 import type { AppState } from '../routes/app.js';
 import { DUMMY_HASH, hashPassword, verifyPassword } from '../utils/password.js';
 
-export const DEFAULT_RIDER_CAPACITY = 2;
+const DEFAULT_RIDER_CAPACITY = 2;
 
 type UserState = Pick<AppState, 'store'>;
 

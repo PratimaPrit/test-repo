@@ -389,7 +389,7 @@ async function runDemo() {
     let actors;
     try {
       actors = await api('POST', '/api/eval/actors', {
-        body: { riders: 1, restaurants: 1, customers: 1 },
+        body: { riders: 1, restaurants: 1, customers: 1, near: { lat: 12.9716, lng: 77.5946 }, rider_capacity: 2 },
         signal,
       });
     } catch (err) {

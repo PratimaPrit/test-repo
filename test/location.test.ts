@@ -45,7 +45,9 @@ describe('rider locations and offline detection', () => {
     }
 
     const [{ n: before }] = await t.state.store.conn.select({ n: count() }).from(users);
-    const actors = await t.call<ErrorReply>('POST', '/api/eval/actors', { body: { riders: 3, near: { lat: 85.04, lng: 0 } } });
+    const actors = await t.call<ErrorReply>('POST', '/api/eval/actors', {
+      body: { riders: 3, restaurants: 0, customers: 0, near: { lat: 85.04, lng: 0 }, rider_capacity: 2 },
+    });
     const [{ n: after }] = await t.state.store.conn.select({ n: count() }).from(users);
     expect([actors.status, actors.body.error.code, after]).toEqual([400, 'VALIDATION_ERROR', before]);
   });

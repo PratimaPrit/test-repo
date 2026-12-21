@@ -145,7 +145,9 @@ export async function startTestApp(overrides: SettingsInput = {}, { workers = tr
     },
 
     async actors(counts, { capacity = 2, near = NEAR } = {}) {
-      const { body } = await t.call<Actors>('POST', '/api/eval/actors', { body: { ...counts, near, rider_capacity: capacity } });
+      const { body } = await t.call<Actors>('POST', '/api/eval/actors', {
+        body: { riders: 0, restaurants: 0, customers: 0, ...counts, near, rider_capacity: capacity },
+      });
       const placed = <C extends { id: UserId; token: string }>(actor: C) => ({ ...actor, near });
       return { riders: body.riders.map(placed), restaurants: body.restaurants.map(placed), customers: body.customers.map(placed) };
     },

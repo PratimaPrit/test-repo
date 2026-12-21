@@ -503,9 +503,9 @@ it, else 401 `UNAUTHENTICATED`. 30 requests per minute.
 {"riders": 2, "restaurants": 1, "customers": 1, "near": {"lat": 12.97, "lng": 77.59}, "rider_capacity": 2}
 ```
 
-All fields optional: counts 0..1000 (default 0), `near` default
-`{12.9716, 77.5946}` (`lat` within ±85 so every actor placed around it is inside the
-latitude limit), `rider_capacity` 1..10 (default 2). → **200** with exactly:
+All five fields are required, with no defaults: counts 0..1000, `near` (`lat` within ±85 so
+every actor placed around it is inside the latitude limit), `rider_capacity` 1..10. A body
+missing any of them is 400 `VALIDATION_ERROR`. → **200** with exactly:
 
 ```json
 {"riders": [{"id": "…", "token": "…", "capacity": 2}],
@@ -581,7 +581,7 @@ uses a real socket.
 | `test/support.test.ts` | Rules path: real status in the answer; slow kitchen classified as `RESTAURANT_PREP_SLOW`; another customer's order is 404; no-orders case; question length cap; `validateAnswer` guard. |
 | `test/support-llm.test.ts` | LLM path against a stub Messages API: grounded answer returns `source: "llm"`; a wrong status is discarded; the model cannot read another customer's order; three API failures open the breaker. |
 | `test/rate-limit.test.ts` | 429 in the standard envelope over budget; one budget per user; made-up tokens share the address budget; health probes exempt. |
-| `test/eval.test.ts` | Exact response shape and usable tokens; every issued id carries its kind as prefix; generated ids are unique and well-formed; `X-Eval-Token` enforced when configured; route absent when the flag is off. |
+| `test/eval.test.ts` | Exact response shape and usable tokens; a body missing any of the five fields is 400; every issued id carries its kind as prefix; generated ids are unique and well-formed; `X-Eval-Token` enforced when configured; route absent when the flag is off. |
 | `test/schema.test.ts` | No column defaults; a forgotten column is a NOT NULL violation; no native enum types; exactly two CHECK constraints; partial-index predicates name only known enum values; capacity CHECK holds below the application; enum values and ranges rejected at the HTTP boundary. |
 
 ## Simulator

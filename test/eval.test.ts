@@ -24,8 +24,14 @@ describe('eval hook', () => {
     expect(profile.body).toMatchObject({ capacity: 3, online: true });
     expect((await t.ping(rider, NEAR)).status).toBe(200);
 
-    const empty = await t.call('POST', '/api/eval/actors', { body: {} });
-    expect(empty.body).toEqual({ riders: [], restaurants: [], customers: [] });
+    const none = { riders: 0, restaurants: 0, customers: 0, near: NEAR, rider_capacity: 2 };
+    expect((await t.call('POST', '/api/eval/actors', { body: none })).body).toEqual({ riders: [], restaurants: [], customers: [] });
+    // every field of the documented body is required: nothing is filled in on the caller's behalf
+    for (const field of Object.keys(none)) {
+      const partial = await t.call('POST', '/api/eval/actors', { body: { ...none, riders: 1, [field]: undefined } });
+      expect([field, partial.status, partial.body.error.code]).toEqual([field, 400, 'VALIDATION_ERROR']);
+    }
+    expect((await t.actors({})).riders).toEqual([]);
 
     // every id the API hands out says what it names
     const [restaurant] = res.body.restaurants;
@@ -48,8 +54,9 @@ describe('eval hook', () => {
     t = await startTestApp({ EVAL_HOOK_TOKEN: 'grader-token' }, { workers: false });
     const invalid = await t.call('POST', '/api/eval/actors', { body: { customers: -1 } });
     expect(invalid.status).toBe(401);
-    const without = await t.call('POST', '/api/eval/actors', { body: { customers: 1 } });
-    const withToken = await t.call('POST', '/api/eval/actors', { body: { customers: 1 }, headers: { 'x-eval-token': 'grader-token' } });
+    const body = { riders: 0, restaurants: 0, customers: 1, near: NEAR, rider_capacity: 2 };
+    const without = await t.call('POST', '/api/eval/actors', { body });
+    const withToken = await t.call('POST', '/api/eval/actors', { body, headers: { 'x-eval-token': 'grader-token' } });
     expect([without.status, withToken.status]).toEqual([401, 200]);
     await t.close();
   });
