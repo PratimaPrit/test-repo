@@ -72,7 +72,7 @@ describe('rider locations and offline detection', () => {
 
     // the background sweeper may have taken the silent rider already; either way only that rider may be gone
     expect(await t.state.locations.sweepOffline()).not.toContain(active.id);
-    const indexed = await Promise.all([silent, active].map((rider) => t.state.redis.geoPosition('riders:geo', rider.id)));
+    const indexed = await Promise.all([silent, active].map((rider) => t.state.redis.geoPosition('{riders}:geo', rider.id)));
     expect(indexed).toEqual([undefined, { lat: expect.closeTo(13.3, 4), lng: expect.closeTo(77.3, 4) }]);
   });
 

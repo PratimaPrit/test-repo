@@ -272,7 +272,7 @@ Application-side enum and default rule:
 - Accepted cost: the database will store any string a buggy or manual write gives it, and such a row is read back as if it were valid.
 - Business ranges (capacity 1..10, quantities, string lengths) are validated in route schemas. The database keeps only what the application cannot guarantee when requests race: `NOT NULL`, foreign keys, the unique and partial unique indexes, the `riders` CHECK and `total >= 0`.
 
-Redis keys: `tomato:riders:geo` (GEO set), `tomato:riders:seen` (ZSET, score = last
+Redis keys: `tomato:{riders}:geo` (GEO set), `tomato:{riders}:seen` (ZSET, score = last
 ping ms), `tomato:surge:<cell>` (5 s cache), `tomato:rl:*` (rate limiter), BullMQ
 keys under prefix `tomato`. Channels: `order:<order_id>`, `rider:<id>:loc`.
 

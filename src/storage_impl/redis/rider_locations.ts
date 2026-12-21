@@ -4,8 +4,9 @@ import type { RedisConnectionPool } from '../../redis_interface/index.js';
 import type { Settings } from '../../router/configs/settings.js';
 import { riderChannel, type RiderLocationMessage } from './pub_sub.js';
 
-const GEO_KEY = 'riders:geo';
-const SEEN_KEY = 'riders:seen';
+// The braces are a Redis Cluster hash tag: both keys land in one slot, which the sweep script and the ping pipeline need.
+const GEO_KEY = '{riders}:geo';
+const SEEN_KEY = '{riders}:seen';
 const SWEEP_BATCH = 500;
 
 export interface RiderPosition extends Point {
