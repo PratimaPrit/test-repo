@@ -10,7 +10,7 @@ export const TRACK_SIGNALS = ['status', 'assignment', 'route'] as const;
 // snapshot: first frame of a stream. location: a rider ping. eta: the periodic refresh while nothing else happens.
 export const TRACK_EVENT_TYPES = ['snapshot', ...TRACK_SIGNALS, 'location', 'eta'] as const;
 export const SURGE_LEVELS = ['normal', 'busy', 'surge'] as const;
-// out_of_scope: the question is about something other than the order, so it is never sent to the model
+// out_of_scope: the question is about something other than the order
 export const SUPPORT_INTENTS = ['where_is_my_order', 'why_late', 'out_of_scope'] as const;
 export const ANSWER_SOURCES = ['llm', 'rules'] as const;
 export const DELAY_REASONS = [

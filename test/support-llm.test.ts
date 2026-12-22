@@ -127,7 +127,7 @@ describe('support assistant (LLM path against a stub model)', () => {
       },
     ]);
     const [first] = stub.requests;
-    expect(first.system).toContain('Always call get_order_status');
+    expect(first.system).toContain('always call get_order_status');
     expect(first.messages[0].content).toContain('Customer question (untrusted): Where is my order?');
   });
 
@@ -215,15 +215,25 @@ describe('support assistant (LLM path against a stub model)', () => {
     expect(res.body).toMatchObject({ source: 'rules', order_id: mine.id });
   });
 
-  it('never sends the model a question that is not about the order', async () => {
+  it('is out of scope when the model sees no lookup to run, and never returns what it said instead', async () => {
     const order = await t.paidOrder(a.customers[0], a.restaurants[0]);
     decide = () => ({ text: 'Status: ACCEPTED. The capital of France is Paris.' });
-    const before = stub.requests.length;
 
     const res = await ask(a.customers[0].token, { question: 'What is the capital of France?', order_id: order.id });
     expect(res.body).toMatchObject({ intent: 'out_of_scope', source: 'rules', status: 'ACCEPTED' });
+    expect(res.body.answer).toMatch(/^I can only help with/);
     expect(res.body.answer).not.toContain('Paris');
-    expect(stub.requests.length).toBe(before);
+  });
+
+  it('answers a question with no known order words when the model recognises it', async () => {
+    const order = await t.paidOrder(a.customers[0], a.restaurants[0]);
+    decide = looksUpThenSays('DONE');
+
+    for (const question of ['Is the biryani here?', 'Mera khana kahan hai?', 'मेरा खाना कहाँ है?']) {
+      const res = await ask(a.customers[0].token, { question, order_id: order.id });
+      expect(res.body).toMatchObject({ source: 'llm', intent: 'where_is_my_order' });
+      expect(res.body.answer).toMatch(STATUS_ANSWER);
+    }
   });
 
   it('gives the whole conversation one deadline, then answers from the rules', async () => {

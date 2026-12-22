@@ -10,8 +10,8 @@ import type { OrderId } from '../../common_utils/id_type.js';
 
 type SupportDeps = Pick<AppState, 'store' | 'locations' | 'llm'>;
 
-// The words a question about an order's whereabouts or lateness can be expected to use. A question with none of
-// them is answered from the rules and never reaches the model, so it cannot be used to make the model do other work.
+// Words that show a question is about the order. Finding none proves nothing (a dish name, another language), so such
+// a question is out of scope only if the model, too, saw no lookup to run for it, or could not be asked.
 const ABOUT_THE_ORDER =
   /order|food|meal|deliver|rider|driver|courier|restaurant|kitchen|late|delay|slow|long|eta|arriv|status|track|where|when|far|coming|reach|wait|pick|ready|cancel|refund|yet/i;
 const LATE_QUESTION = /late|delay|long|slow|why/i;
@@ -87,7 +87,7 @@ async function answerAbout(
   // The model's part is to choose the lookups. Its own words are never used: the answer is composed below from the
   // same facts as the structured fields, whichever path decided what to include.
   const tools = makeTools(state, caller);
-  const consulted = intent !== 'out_of_scope' && (await state.llm.consult({ question, orderId: order.id, tools }));
+  const consulted = await state.llm.consult({ question, orderId: order.id, tools });
   const explained = ran(tools, 'get_delay_analysis', order.id);
   // a lateness question is only answered through the delay lookup, never from a status alone
   const routed = consulted && ran(tools, 'get_order_status', order.id) && (explained || intent !== 'why_late');
