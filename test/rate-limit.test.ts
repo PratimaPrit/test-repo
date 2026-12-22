@@ -36,9 +36,9 @@ describe('rate limiting', () => {
     expect(statuses).toEqual([401, 401, 401, 401, 401, 429]);
   });
 
-  it('budgets each principal separately and exempts health probes', async () => {
+  it('budgets each principal separately and exempts the health check', async () => {
     const other = await t.call('GET', '/api/surge?lat=12.97&lng=77.59', { token: t.token('customer') });
     expect(other.status).toBe(200);
-    for (let i = 0; i < 8; i++) expect((await t.call('GET', '/livez')).status).toBe(200);
+    for (let i = 0; i < 8; i++) expect((await t.call('GET', '/health')).status).toBe(200);
   });
 });

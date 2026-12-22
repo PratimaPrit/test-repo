@@ -48,8 +48,7 @@ are 503, not 500.
 
 | Method | Path | Auth |
 |---|---|---|
-| GET | `/livez` | none |
-| GET | `/readyz` | none |
+| GET | `/health` | none |
 | GET | `/docs` | none (OpenAPI UI) |
 | GET | `/` | none (demo page) |
 | POST | `/api/auth/register` | none |
@@ -79,10 +78,9 @@ exist: they get 404 `ORDER_NOT_FOUND`, the same as for an unknown id.
 
 ## Health
 
-- `GET /livez` → 200 `{"status": "ok"}`. Process only.
-- `GET /readyz` → 200 `{"status": "ok"}` when Postgres and Redis both answer within 1 s, else 503 `SERVICE_UNAVAILABLE` in the error envelope.
+- `GET /health` → 200 `{"status": "ok"}` when Postgres and Redis both answer within 1 s, else 503 `SERVICE_UNAVAILABLE` in the error envelope.
 
-Both are exempt from auth and rate limiting.
+It is exempt from auth and rate limiting.
 
 ## Auth
 
@@ -370,7 +368,7 @@ Errors: 403 `FORBIDDEN` (a restaurant or rider token), 404 `ORDER_NOT_FOUND`
 When `RATE_LIMIT_ENABLED`: `RATE_LIMIT_MAX` (1200) requests per minute per
 principal (the user id of a valid token, else the client IP, so made-up tokens share one budget). Overrides:
 register and login 10/min per IP, `/api/support/ask` 60/min, `/api/eval/actors`
-30/min; the webhook, `/livez` and `/readyz` are exempt. Over the limit → 429
+30/min; the webhook and `/health` are exempt. Over the limit → 429
 `RATE_LIMITED` in the standard envelope with `x-ratelimit-*` and `retry-after`
 headers. The limiter fails open if Redis is unavailable.
 

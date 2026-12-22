@@ -1,8 +1,7 @@
 // One name per API operation. A route publishes its flow as the OpenAPI operationId and passes it to
 // serverWrap, so the docs and every failure log name the operation the same way.
 export const FLOWS = [
-  'HealthLive',
-  'HealthReady',
+  'Health',
   'UserSignUp',
   'UserSignIn',
   'UserInfo',

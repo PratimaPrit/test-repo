@@ -165,7 +165,7 @@ The parts, the code layout and the conventions are described in [Architecture](d
 | POST | `/api/support/ask` | customer, admin |
 | GET | `/api/admin/delays`, `/api/admin/stats` | admin |
 | POST | `/api/eval/actors` | test hook, only when `EVAL_HOOKS_ENABLED=true` |
-| GET | `/livez`, `/readyz`, `/docs` | anyone |
+| GET | `/health`, `/docs` | anyone |
 
 Request and response bodies, error codes and the event stream format are in the [API reference](docs/api.md).
 
