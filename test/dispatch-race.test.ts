@@ -2,7 +2,7 @@ import { and, count, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { offers, orders, riders } from '../src/drizzle_models/schema/index.js';
 import type { OrderId } from '../src/common_utils/id_type.js';
-import { dispatchOrder } from '../src/router/core/dispatch.js';
+import { dispatchOrder, expireOffer, expireOffersForRider } from '../src/router/core/dispatch.js';
 import { area, offset, sleep, startTestApp, waitFor, type Credential, type ErrorReply, type TestApp } from './helpers.js';
 
 const ONLINE = { RIDER_OFFLINE_AFTER_MS: 60_000 };
@@ -12,6 +12,20 @@ describe('dispatch without workers: direct calls race each other', () => {
   const offerRows = (orderId: OrderId) => t.state.store.conn.select().from(offers).where(eq(offers.orderId, orderId));
   const riderRow = async (rider: Credential<'rider'>) =>
     (await t.state.store.conn.select().from(riders).where(eq(riders.userId, rider.id)))[0];
+  const orderRow = async (orderId: OrderId) => (await t.state.store.conn.select().from(orders).where(eq(orders.id, orderId)))[0];
+  // the rider's counters must equal what the rows say: orders in hand and offers still open
+  const expectSlotsMatchRows = async (rider: Credential<'rider'>) => {
+    const orm = t.state.store.conn;
+    const [{ held }] = await orm
+      .select({ held: count() })
+      .from(orders)
+      .where(and(eq(orders.riderId, rider.id), inArray(orders.status, ['READY', 'PICKED_UP'])));
+    const [{ open }] = await orm
+      .select({ open: count() })
+      .from(offers)
+      .where(and(eq(offers.riderId, rider.id), eq(offers.status, 'PENDING')));
+    expect(await riderRow(rider)).toMatchObject({ activeCount: held, reservedCount: open });
+  };
 
   beforeAll(async () => {
     t = await startTestApp({ ...ONLINE, OFFER_TTL_MS: 400 }, { workers: false });
@@ -60,6 +74,87 @@ describe('dispatch without workers: direct calls race each other', () => {
     expect((await offerRows(order.id)).map((row) => row.status)).toEqual(['EXPIRED']);
     expect(await riderRow(rider)).toMatchObject({ activeCount: 0, reservedCount: 0 });
     expect(await t.offers(rider)).toEqual([]);
+  });
+
+  it('settles an accept racing the offer expiry one way only, whichever wins', async () => {
+    // even rounds: the offline sweep force-expires a fresh offer; odd rounds: the due expiry fires at the TTL boundary
+    for (let round = 0; round < 8; round++) {
+      const a = await t.actors({ riders: 1, restaurants: 1, customers: 1 }, { near: area(10 + round) });
+      const [rider] = a.riders;
+      const order = await t.paidReadyOrder(a.customers[0], a.restaurants[0]);
+      await dispatchOrder(t.state, order.id);
+      const [offer] = await t.offers(rider);
+      const sweep = round % 2 === 0;
+      // 340..400 ms against a 400 ms TTL: some rounds race before the offer is due, some after
+      if (!sweep) await sleep(330 + round * 10);
+
+      const [reply] = await Promise.all([
+        t.accept(rider, offer.offer_id),
+        sweep ? expireOffersForRider(t.state, rider.id) : expireOffer(t.state, { id: offer.offer_id, orderId: order.id }),
+      ]);
+
+      const rows = await offerRows(order.id);
+      const accepted = rows[0].status === 'ACCEPTED';
+      expect({ reply: reply.status, offers: rows.map((row) => row.status), rider: (await orderRow(order.id)).riderId }).toEqual(
+        accepted
+          ? { reply: 200, offers: ['ACCEPTED'], rider: rider.id }
+          : { reply: 409, offers: ['EXPIRED'], rider: null },
+      );
+      await expectSlotsMatchRows(rider);
+    }
+  });
+
+  it('leaves no rider holding a cancelled order when accept races the cancel', async () => {
+    for (let round = 0; round < 6; round++) {
+      const a = await t.actors({ riders: 1, restaurants: 1, customers: 1 }, { near: area(20 + round) });
+      const [rider] = a.riders;
+      const [restaurant] = a.restaurants;
+      const order = await t.paidReadyOrder(a.customers[0], restaurant);
+      await dispatchOrder(t.state, order.id);
+      const [offer] = await t.offers(rider);
+
+      const [accept, cancel] = await Promise.all([
+        t.accept(rider, offer.offer_id),
+        t.setStatus(restaurant, order.id, 'CANCELLED', 'kitchen closed'),
+      ]);
+
+      // a cancel after the accept is still allowed from READY, so the order always ends cancelled
+      expect(cancel.status).toBe(200);
+      expect((await orderRow(order.id)).status).toBe('CANCELLED');
+      const rows = await offerRows(order.id);
+      expect({ accept: accept.status, offers: rows.map((row) => row.status) }).toEqual(
+        accept.status === 200 ? { accept: 200, offers: ['ACCEPTED'] } : { accept: 409, offers: ['CANCELLED'] },
+      );
+      expect(await riderRow(rider)).toMatchObject({ activeCount: 0, reservedCount: 0 });
+      await expectSlotsMatchRows(rider);
+    }
+  });
+
+  it('gives a rider with one free slot only one of two orders dispatched at the same time', async () => {
+    const a = await t.actors({ riders: 1, restaurants: 1, customers: 2 }, { near: area(30), capacity: 1 });
+    const [rider] = a.riders;
+    const first = await t.paidReadyOrder(a.customers[0], a.restaurants[0]);
+    const second = await t.paidReadyOrder(a.customers[1], a.restaurants[0]);
+
+    const outcomes = await Promise.all(
+      Array.from({ length: 10 }, (_, index) => dispatchOrder(t.state, index % 2 === 0 ? first.id : second.id)),
+    );
+    expect(outcomes.filter((outcome) => outcome === 'offered')).toHaveLength(1);
+
+    const pending = await t.state.store.conn
+      .select()
+      .from(offers)
+      .where(and(inArray(offers.orderId, [first.id, second.id]), eq(offers.status, 'PENDING')));
+    expect(pending.map((row) => row.riderId)).toEqual([rider.id]);
+    expect(await riderRow(rider)).toMatchObject({ activeCount: 0, reservedCount: 1 });
+    await expectSlotsMatchRows(rider);
+
+    // the slot is taken by the accepted order, so the other one still cannot be offered to this rider
+    expect((await t.accept(rider, pending[0].id)).status).toBe(200);
+    const other = pending[0].orderId === first.id ? second.id : first.id;
+    expect(await dispatchOrder(t.state, other)).toBe('no_candidates');
+    expect(await riderRow(rider)).toMatchObject({ activeCount: 1, reservedCount: 0 });
+    await expectSlotsMatchRows(rider);
   });
 
   it('offers to the nearest idle rider first', async () => {
