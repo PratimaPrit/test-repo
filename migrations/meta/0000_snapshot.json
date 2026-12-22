@@ -1,5 +1,5 @@
 {
-  "id": "c35c8e63-a28d-420f-ab64-6986e8fc0e66",
+  "id": "a29f6876-5448-4292-a4d3-cdefa055bf67",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -179,7 +179,7 @@
           "name": "items",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "total": {
           "name": "total",
@@ -738,7 +738,7 @@
           "name": "meta",
           "type": "jsonb",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",

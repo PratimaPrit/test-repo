@@ -26,7 +26,7 @@ CREATE TABLE "orders" (
 	"rider_id" varchar(64),
 	"status" text NOT NULL,
 	"payment_status" text NOT NULL,
-	"items" jsonb NOT NULL,
+	"items" jsonb,
 	"total" numeric(12, 2) NOT NULL,
 	"pickup_lat" double precision NOT NULL,
 	"pickup_lng" double precision NOT NULL,
@@ -82,7 +82,7 @@ CREATE TABLE "order_events" (
 	"to_status" text,
 	"actor_id" varchar(64),
 	"actor_role" text NOT NULL,
-	"meta" jsonb NOT NULL,
+	"meta" jsonb,
 	"created_at" timestamp with time zone NOT NULL
 );
 --> statement-breakpoint
