@@ -1,6 +1,14 @@
 import { Worker } from 'bullmq';
 import type { FastifyBaseLogger } from 'fastify';
-import { JOB_ATTEMPTS, QUEUE_NAME, QUEUE_PREFIX, type DispatchJob, type DispatchQueue, type JobName, type JobPayloads } from './queue.js';
+import {
+  JOB_ATTEMPTS,
+  QUEUE_NAME,
+  QUEUE_PREFIX,
+  type DispatchJob,
+  type DispatchQueue,
+  type JobName,
+  type JobPayloads,
+} from './queue.js';
 
 export interface Consumer {
   close(): Promise<void>;

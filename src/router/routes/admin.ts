@@ -19,7 +19,8 @@ export const server =
         preParsing: operationsRead.guard(state),
         schema: {
           tags,
-          operationId: 'DelayReport' satisfies Flow, summary: 'Late or delayed orders with classified reasons',
+          operationId: 'DelayReport' satisfies Flow,
+          summary: 'Late or delayed orders with classified reasons',
           security: BEARER,
           querystring: DelayReportRequest,
           response: withErrors({ 200: DelayReportResponse }, [...AUTH_ERRORS, 'VALIDATION_ERROR']),
@@ -39,7 +40,13 @@ export const server =
       '/api/admin/stats',
       {
         preParsing: operationsRead.guard(state),
-        schema: { tags, operationId: 'OperationsStats' satisfies Flow, summary: 'Operational counters', security: BEARER, response: withErrors({ 200: StatsResponse }, AUTH_ERRORS) },
+        schema: {
+          tags,
+          operationId: 'OperationsStats' satisfies Flow,
+          summary: 'Operational counters',
+          security: BEARER,
+          response: withErrors({ 200: StatsResponse }, AUTH_ERRORS),
+        },
       },
       (request) => serverWrap('OperationsStats', state, request, (state) => stats(state), operationsRead),
     );

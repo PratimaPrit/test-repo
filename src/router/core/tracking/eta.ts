@@ -58,10 +58,16 @@ export function routeFor(start: Point, activeOrders: readonly Order[]): Route {
   return { stops, etaByOrder, lengthM, end: at };
 }
 
-const secondsSince = (then: Date | null, nowMs: number) => (then === null ? 0 : Math.max(0, (nowMs - then.getTime()) / 1000));
+const secondsSince = (then: Date | null, nowMs: number) =>
+  then === null ? 0 : Math.max(0, (nowMs - then.getTime()) / 1000);
 
 // `siblings` are the rider's other active orders; they matter because a batched rider serves them on the way.
-export function estimate(order: Order, riderPos: Point | null, siblings: readonly Order[], nowMs: number): number | null {
+export function estimate(
+  order: Order,
+  riderPos: Point | null,
+  siblings: readonly Order[],
+  nowMs: number,
+): number | null {
   const direct = travelSeconds(order.pickup, order.dropoff);
   switch (order.status) {
     case 'DELIVERED':

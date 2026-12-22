@@ -1,7 +1,12 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import type { FastifyRequest } from 'fastify';
 import { AUTH_ERRORS, BEARER, OrderIdParams, withErrors } from '../../api_models/common.js';
-import { IdempotencyHeaders, OrderCreateRequest, OrderResponse, OrderStatusUpdateRequest } from '../../api_models/orders.js';
+import {
+  IdempotencyHeaders,
+  OrderCreateRequest,
+  OrderResponse,
+  OrderStatusUpdateRequest,
+} from '../../api_models/orders.js';
 import type { Flow } from '../../common_enums/flow.js';
 import { createOrder, getOrderFor, transition, viewOf } from '../core/orders.js';
 import { serverWrap } from '../services/api.js';
@@ -40,14 +45,20 @@ export const server =
         preValidation: acceptAliases,
         schema: {
           tags,
-          operationId: 'OrdersCreate' satisfies Flow, summary: 'Place an order (idempotent on the Idempotency-Key header)',
+          operationId: 'OrdersCreate' satisfies Flow,
+          summary: 'Place an order (idempotent on the Idempotency-Key header)',
           description:
             'The `Idempotency-Key` header is required (400 without it). A repeat of the same request returns the original order ' +
             '(201, header `Idempotent-Replayed: true`); the same key with a different body is 422.',
           security: BEARER,
           headers: IdempotencyHeaders,
           body: OrderCreateRequest,
-          response: withErrors({ 201: OrderResponse }, [...AUTH_ERRORS, 'VALIDATION_ERROR', 'NOT_FOUND', 'IDEMPOTENCY_KEY_REUSED']),
+          response: withErrors({ 201: OrderResponse }, [
+            ...AUTH_ERRORS,
+            'VALIDATION_ERROR',
+            'NOT_FOUND',
+            'IDEMPOTENCY_KEY_REUSED',
+          ]),
         },
       },
       async (request, reply) => {
@@ -69,7 +80,8 @@ export const server =
         preParsing: orderRead.guard(state),
         schema: {
           tags,
-          operationId: 'OrdersRetrieve' satisfies Flow, summary: 'Read an order with its live ETA',
+          operationId: 'OrdersRetrieve' satisfies Flow,
+          summary: 'Read an order with its live ETA',
           security: BEARER,
           params: OrderIdParams,
           response: withErrors({ 200: OrderResponse }, [...AUTH_ERRORS, 'VALIDATION_ERROR', 'ORDER_NOT_FOUND']),
@@ -80,7 +92,8 @@ export const server =
           'OrdersRetrieve',
           state,
           request,
-          async (state, actor) => orderResponse(await viewOf(state, await getOrderFor(state, request.params.id, actor))),
+          async (state, actor) =>
+            orderResponse(await viewOf(state, await getOrderFor(state, request.params.id, actor))),
           orderRead,
         ),
     );
@@ -92,7 +105,8 @@ export const server =
         preValidation: upperCaseStatus,
         schema: {
           tags,
-          operationId: 'OrdersStatusUpdate' satisfies Flow, summary: 'Move an order through its state machine',
+          operationId: 'OrdersStatusUpdate' satisfies Flow,
+          summary: 'Move an order through its state machine',
           security: BEARER,
           params: OrderIdParams,
           body: OrderStatusUpdateRequest,
@@ -113,7 +127,9 @@ export const server =
           request,
           async (state, actor) => {
             const { status, reason } = request.body;
-            return orderResponse(await viewOf(state, await transition(state, request.params.id, status, actor, reason)));
+            return orderResponse(
+              await viewOf(state, await transition(state, request.params.id, status, actor, reason)),
+            );
           },
           orderStatusWrite,
         ),

@@ -5,7 +5,8 @@ const SALT_BYTES = 16;
 const KEY_BYTES = 64;
 
 // Verified against when the email is unknown, so a miss costs the same scrypt as a hit.
-export const DUMMY_HASH = 'scrypt$16384$8$1$PRXPPZCMXGqISLyC/EWn3w==$3j2fgCad/fYKILIaq1reoi/0u29MKs4c8e4S4NNcGLjCNjQd/dStbRa358ypNhFj8Vqv5swgSHcOuUYfNHeJHQ==';
+export const DUMMY_HASH =
+  'scrypt$16384$8$1$PRXPPZCMXGqISLyC/EWn3w==$3j2fgCad/fYKILIaq1reoi/0u29MKs4c8e4S4NNcGLjCNjQd/dStbRa358ypNhFj8Vqv5swgSHcOuUYfNHeJHQ==';
 
 function derive(password: string, salt: Buffer, options: ScryptOptions): Promise<Buffer> {
   const { promise, resolve, reject } = Promise.withResolvers<Buffer>();

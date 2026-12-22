@@ -29,7 +29,10 @@ export function publishOrderSignal(redis: RedisConnectionPool, orderId: OrderId,
 }
 
 // Routes both tracking channels to typed callbacks; resolves to the function that stops the subscription.
-export async function subscribeTracking(subscriber: SubscriberClient, listener: TrackingListener): Promise<() => Promise<void>> {
+export async function subscribeTracking(
+  subscriber: SubscriberClient,
+  listener: TrackingListener,
+): Promise<() => Promise<void>> {
   const removeListener = subscriber.onMessage(({ channel, value }) => {
     // both channel families are published only by this module's writers, so the payload type follows the channel
     const [kind, id] = channel.split(':');

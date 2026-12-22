@@ -15,7 +15,8 @@ export async function sweepDispatch(state: SweepDeps): Promise<void> {
   const { conn } = state.store;
   for (const offer of await findDuePendingOffers(conn, EXPIRY_BATCH)) await expireOffer(state, offer);
   // oldest first, so under surge the longest-waiting order gets the next free rider
-  for (const orderId of await findUndispatchedOrderIds(conn, REDISPATCH_BATCH)) await state.queue.requestDispatch(orderId);
+  for (const orderId of await findUndispatchedOrderIds(conn, REDISPATCH_BATCH))
+    await state.queue.requestDispatch(orderId);
 }
 
 export async function sweepOfflineRiders(state: SweepDeps): Promise<void> {

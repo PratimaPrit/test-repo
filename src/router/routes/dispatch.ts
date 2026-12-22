@@ -18,7 +18,8 @@ export const server =
         preParsing: dispatchRead.guard(state),
         schema: {
           tags: ['dispatch'],
-          operationId: 'SurgeRetrieve' satisfies Flow, summary: 'Demand versus rider supply around a point',
+          operationId: 'SurgeRetrieve' satisfies Flow,
+          summary: 'Demand versus rider supply around a point',
           security: BEARER,
           querystring: SurgeRequest,
           response: withErrors({ 200: SurgeResponse }, [...AUTH_ERRORS, 'VALIDATION_ERROR']),

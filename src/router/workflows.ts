@@ -9,7 +9,9 @@ export interface WorkerRole {
 
 // Everything the worker role runs: the queue consumer, the outbox drainer and the reconciliation loops.
 export function startWorkerRole(state: AppState): WorkerRole {
-  const consumer = startConsumer(state.queue, state.conf.DISPATCH_CONCURRENCY, state.log, (job) => runWorkflow(state, job));
+  const consumer = startConsumer(state.queue, state.conf.DISPATCH_CONCURRENCY, state.log, (job) =>
+    runWorkflow(state, job),
+  );
   state.relay.start();
   const sweepers = startSweepers(state);
 

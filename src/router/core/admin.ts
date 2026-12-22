@@ -2,7 +2,12 @@ import type { DelayReportResponse, StatsResponse } from '../../api_models/admin.
 import type { DelayReason } from '../../common_enums/enums.js';
 import type { OrderId } from '../../common_utils/id_type.js';
 import { countExpiredOffers } from '../../storage_impl/offers.js';
-import { countOrdersByStatus, countWaitingOrders, dispatchLatencyLastHour, findOrdersCreatedSince } from '../../storage_impl/orders.js';
+import {
+  countOrdersByStatus,
+  countWaitingOrders,
+  dispatchLatencyLastHour,
+  findOrdersCreatedSince,
+} from '../../storage_impl/orders.js';
 import { countOutbox } from '../../storage_impl/outbox.js';
 import type { AppState } from '../routes/app.js';
 import { classifyDelay } from './support/delay.js';
@@ -25,9 +30,16 @@ export async function delayReport(
   let more = true;
   while (more) {
     const page = await findOrdersCreatedSince(conn, sinceHours, pageSize, after);
-    const expired = await countExpiredOffers(conn, page.map((order) => order.id));
+    const expired = await countExpiredOffers(
+      conn,
+      page.map((order) => order.id),
+    );
     const found = page
-      .map((order) => ({ order_id: order.id, status: order.status, ...classifyDelay(order, expired.get(order.id) ?? 0, now) }))
+      .map((order) => ({
+        order_id: order.id,
+        status: order.status,
+        ...classifyDelay(order, expired.get(order.id) ?? 0, now),
+      }))
       .filter((row) => row.is_late || row.reason_code !== 'ON_TIME');
     for (const row of found) summary[row.reason_code] = (summary[row.reason_code] ?? 0) + 1;
     delayed.push(...found.slice(0, limit - delayed.length));

@@ -19,7 +19,10 @@ export const server =
     const tags = ['auth'];
     const noAuth = new NoAuth();
     const accountRead = new JWTAuth('AccountRead');
-    const session = (user: User) => ({ token: state.jwt.generate({ sub: user.id, role: user.role }), user: userResponse(user) });
+    const session = (user: User) => ({
+      token: state.jwt.generate({ sub: user.id, role: user.role }),
+      user: userResponse(user),
+    });
 
     app.post(
       '/api/auth/register',
@@ -27,13 +30,21 @@ export const server =
         config: credentialLimit,
         schema: {
           tags,
-          operationId: 'UserSignUp' satisfies Flow, security: [], summary: 'Register a customer, restaurant or rider',
+          operationId: 'UserSignUp' satisfies Flow,
+          security: [],
+          summary: 'Register a customer, restaurant or rider',
           body: SignUpRequest,
           response: withErrors({ 201: TokenResponse }, ['VALIDATION_ERROR', 'EMAIL_TAKEN', 'RATE_LIMITED']),
         },
       },
       async (request, reply) => {
-        const created = await serverWrap('UserSignUp', state, request, async (state) => session(await signUp(state, request.body)), noAuth);
+        const created = await serverWrap(
+          'UserSignUp',
+          state,
+          request,
+          async (state) => session(await signUp(state, request.body)),
+          noAuth,
+        );
         return reply.code(201).send(created);
       },
     );
@@ -44,22 +55,42 @@ export const server =
         config: credentialLimit,
         schema: {
           tags,
-          operationId: 'UserSignIn' satisfies Flow, security: [], summary: 'Exchange credentials for a token',
+          operationId: 'UserSignIn' satisfies Flow,
+          security: [],
+          summary: 'Exchange credentials for a token',
           body: SignInRequest,
           response: withErrors({ 200: TokenResponse }, ['VALIDATION_ERROR', 'INVALID_CREDENTIALS', 'RATE_LIMITED']),
         },
       },
       (request) =>
-        serverWrap('UserSignIn', state, request, async (state) => session(await signIn(state, request.body.email, request.body.password)), noAuth),
+        serverWrap(
+          'UserSignIn',
+          state,
+          request,
+          async (state) => session(await signIn(state, request.body.email, request.body.password)),
+          noAuth,
+        ),
     );
 
     app.get(
       '/api/auth/me',
       {
         preParsing: accountRead.guard(state),
-        schema: { tags, operationId: 'UserInfo' satisfies Flow, summary: 'The authenticated user', security: BEARER, response: withErrors({ 200: UserInfoResponse }, AUTH_ERRORS) },
+        schema: {
+          tags,
+          operationId: 'UserInfo' satisfies Flow,
+          summary: 'The authenticated user',
+          security: BEARER,
+          response: withErrors({ 200: UserInfoResponse }, AUTH_ERRORS),
+        },
       },
       (request) =>
-        serverWrap('UserInfo', state, request, async (state, actor) => ({ user: userResponse(await getUser(state, actor.id)) }), accountRead),
+        serverWrap(
+          'UserInfo',
+          state,
+          request,
+          async (state, actor) => ({ user: userResponse(await getUser(state, actor.id)) }),
+          accountRead,
+        ),
     );
   };

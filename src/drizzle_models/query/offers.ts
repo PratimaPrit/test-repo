@@ -37,7 +37,9 @@ export async function hasPendingOffer(conn: Connection, orderId: OrderId, riderI
   const rows = await conn
     .select({ id: offers.id })
     .from(offers)
-    .where(and(eq(offers.orderId, orderId), offerPending, riderId === undefined ? undefined : eq(offers.riderId, riderId)))
+    .where(
+      and(eq(offers.orderId, orderId), offerPending, riderId === undefined ? undefined : eq(offers.riderId, riderId)),
+    )
     .limit(1);
   return rows.length > 0;
 }
@@ -51,12 +53,20 @@ export async function roundHasOffers(conn: Connection, orderId: OrderId, round: 
   return rows.length > 0;
 }
 
-export async function resolveOffer(tx: Transaction, offerId: OfferId, status: Exclude<OfferStatus, 'PENDING'>): Promise<void> {
+export async function resolveOffer(
+  tx: Transaction,
+  offerId: OfferId,
+  status: Exclude<OfferStatus, 'PENDING'>,
+): Promise<void> {
   await tx.update(offers).set({ status, respondedAt: now }).where(eq(offers.id, offerId));
 }
 
 // 'due' expires only what the database clock says has lapsed; 'force' is for a rider that went offline.
-export async function expirePendingOffer(tx: Transaction, offerId: OfferId, mode: 'due' | 'force'): Promise<Offer | undefined> {
+export async function expirePendingOffer(
+  tx: Transaction,
+  offerId: OfferId,
+  mode: 'due' | 'force',
+): Promise<Offer | undefined> {
   const [row] = await tx
     .update(offers)
     .set({ status: 'EXPIRED', respondedAt: now })
@@ -107,7 +117,10 @@ export async function countPendingOffersOfRider(conn: Connection, riderId: Rider
   return row.n;
 }
 
-export async function countExpiredOffers(conn: Connection, orderIds: readonly OrderId[]): Promise<Map<OrderId, number>> {
+export async function countExpiredOffers(
+  conn: Connection,
+  orderIds: readonly OrderId[],
+): Promise<Map<OrderId, number>> {
   const rows =
     orderIds.length === 0
       ? []

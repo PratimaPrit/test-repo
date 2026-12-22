@@ -1,0 +1,6 @@
+# generated
+migrations/
+package-lock.json
+
+# wrapped by hand
+*.md

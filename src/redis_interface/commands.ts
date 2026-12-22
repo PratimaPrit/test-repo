@@ -29,7 +29,8 @@ const failAs = (kind: RedisErrorKind) => (cause: unknown) => {
   throw new RedisError(kind, cause);
 };
 
-const geoArgs = (members: readonly GeoMember[]) => members.flatMap(({ member, point }) => [point.lng, point.lat, member]);
+const geoArgs = (members: readonly GeoMember[]) =>
+  members.flatMap(({ member, point }) => [point.lng, point.lat, member]);
 
 function serialize(value: unknown): string {
   try {
@@ -94,9 +95,19 @@ export abstract class RedisCommands {
   async geoSearchByRadius(key: string, center: Point, radiusM: number, count: number): Promise<GeoSearchEntry[]> {
     const reply = (await this.pool
       .call(
-        'GEOSEARCH', this.addPrefix(key), REDIS_ARG_FROMLONLAT, center.lng, center.lat,
-        REDIS_ARG_BYRADIUS, radiusM, REDIS_UNIT_METRES, REDIS_ARG_ASC, REDIS_ARG_COUNT, count,
-        REDIS_ARG_WITHDIST, REDIS_ARG_WITHCOORD,
+        'GEOSEARCH',
+        this.addPrefix(key),
+        REDIS_ARG_FROMLONLAT,
+        center.lng,
+        center.lat,
+        REDIS_ARG_BYRADIUS,
+        radiusM,
+        REDIS_UNIT_METRES,
+        REDIS_ARG_ASC,
+        REDIS_ARG_COUNT,
+        count,
+        REDIS_ARG_WITHDIST,
+        REDIS_ARG_WITHCOORD,
       )
       .catch(failAs('GeoSearchFailed'))) as GeoSearchReply;
     return reply.map(([member, dist, [lng, lat]]) => ({

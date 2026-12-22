@@ -19,17 +19,41 @@ export const server =
     const probe = { config: { rateLimit: false as const } };
     const tags = ['health'];
 
-    app.get('/livez', { ...probe, schema: { tags, operationId: 'HealthLive' satisfies Flow, security: [], summary: 'Process is up', response: { 200: HealthResponse } } }, async () => ({
-      status: 'ok' as const,
-    }));
+    app.get(
+      '/livez',
+      {
+        ...probe,
+        schema: {
+          tags,
+          operationId: 'HealthLive' satisfies Flow,
+          security: [],
+          summary: 'Process is up',
+          response: { 200: HealthResponse },
+        },
+      },
+      async () => ({
+        status: 'ok' as const,
+      }),
+    );
 
     app.get(
       '/readyz',
-      { ...probe, schema: { tags, operationId: 'HealthReady' satisfies Flow, security: [], summary: 'Postgres and Redis are reachable', response: withErrors({ 200: HealthResponse }, ['SERVICE_UNAVAILABLE']) } },
+      {
+        ...probe,
+        schema: {
+          tags,
+          operationId: 'HealthReady' satisfies Flow,
+          security: [],
+          summary: 'Postgres and Redis are reachable',
+          response: withErrors({ 200: HealthResponse }, ['SERVICE_UNAVAILABLE']),
+        },
+      },
       async () => {
-        await Promise.race([Promise.all([state.store.ping(), state.redis.ping()]), timeout(READY_TIMEOUT_MS)]).catch(() => {
-          throw new ApiErrorResponse('SERVICE_UNAVAILABLE', 'A dependency is unavailable', []);
-        });
+        await Promise.race([Promise.all([state.store.ping(), state.redis.ping()]), timeout(READY_TIMEOUT_MS)]).catch(
+          () => {
+            throw new ApiErrorResponse('SERVICE_UNAVAILABLE', 'A dependency is unavailable', []);
+          },
+        );
         return { status: 'ok' as const };
       },
     );

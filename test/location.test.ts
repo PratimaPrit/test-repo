@@ -33,15 +33,30 @@ describe('rider locations and offline detection', () => {
     const ping = await t.ping(rider, { lat: 13.05, lng: 77.7 });
     expect(ping.body).toEqual({ ok: true, online: true, ts: expect.any(String) });
     const profile = await t.call('GET', `/api/riders/${rider.id}`, { token: rider.token });
-    expect(profile.body).toMatchObject({ id: rider.id, capacity: 2, active_orders: 0, online: true, location: { lat: expect.any(Number), lng: expect.any(Number) } });
+    expect(profile.body).toMatchObject({
+      id: rider.id,
+      capacity: 2,
+      active_orders: 0,
+      online: true,
+      location: { lat: expect.any(Number), lng: expect.any(Number) },
+    });
   });
 
   it('rejects a position the location index cannot hold as a client error, not an outage', async () => {
     const [rider] = a.riders;
     expect((await t.ping(rider, { lat: MAX_LATITUDE, lng: 0 })).status).toBe(200);
-    for (const at of [{ lat: 85.06, lng: 0 }, { lat: -90, lng: 0 }, { lat: 91, lng: 0 }, { lat: 0, lng: 180.1 }]) {
+    for (const at of [
+      { lat: 85.06, lng: 0 },
+      { lat: -90, lng: 0 },
+      { lat: 91, lng: 0 },
+      { lat: 0, lng: 180.1 },
+    ]) {
       const res = await t.ping(rider, at);
-      expect([res.status, (res.body as ErrorReply).error.code, (res.body as ErrorReply).error.retryable]).toEqual([400, 'VALIDATION_ERROR', false]);
+      expect([res.status, (res.body as ErrorReply).error.code, (res.body as ErrorReply).error.retryable]).toEqual([
+        400,
+        'VALIDATION_ERROR',
+        false,
+      ]);
     }
 
     const [{ n: before }] = await t.state.store.conn.select({ n: count() }).from(users);
@@ -72,7 +87,9 @@ describe('rider locations and offline detection', () => {
 
     // the background sweeper may have taken the silent rider already; either way only that rider may be gone
     expect(await t.state.locations.sweepOffline()).not.toContain(active.id);
-    const indexed = await Promise.all([silent, active].map((rider) => t.state.redis.geoPosition('{riders}:geo', rider.id)));
+    const indexed = await Promise.all(
+      [silent, active].map((rider) => t.state.redis.geoPosition('{riders}:geo', rider.id)),
+    );
     expect(indexed).toEqual([undefined, { lat: expect.closeTo(13.3, 4), lng: expect.closeTo(77.3, 4) }]);
   });
 

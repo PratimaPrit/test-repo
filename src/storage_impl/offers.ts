@@ -12,7 +12,8 @@ type Write<A extends unknown[], R> = (tx: Transaction, ...args: A) => Promise<R>
 export const findOffer: Find<[offerId: OfferId], Offer | undefined> = query.findOffer;
 export const lockOffer: Write<[offerId: OfferId], LockedOffer> = query.lockOffer;
 export const insertOffer: Write<[offer: OfferNew, ttlMs: number], Offer> = query.insertOffer;
-export const expirePendingOffer: Write<[offerId: OfferId, mode: 'due' | 'force'], Offer | undefined> = query.expirePendingOffer;
+export const expirePendingOffer: Write<[offerId: OfferId, mode: 'due' | 'force'], Offer | undefined> =
+  query.expirePendingOffer;
 export const cancelPendingOffers: Write<[orderId: OrderId], Offer[]> = query.cancelPendingOffers;
 
 export const findOpenOffersOfRider = many(query.findOpenOffersOfRider, ({ offer, order }) => ({

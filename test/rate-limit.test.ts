@@ -17,7 +17,11 @@ describe('rate limiting', () => {
     expect(replies.slice(0, 5).map((reply) => reply.status)).toEqual(Array(5).fill(200));
     const limited = replies[5];
     expect(limited.status).toBe(429);
-    expect((limited.body as ErrorReply).error).toMatchObject({ code: 'RATE_LIMITED', retryable: true, request_id: expect.any(String) });
+    expect((limited.body as ErrorReply).error).toMatchObject({
+      code: 'RATE_LIMITED',
+      retryable: true,
+      request_id: expect.any(String),
+    });
     expect(Number(limited.headers['retry-after'])).toBeGreaterThan(0);
     expect(limited.headers['x-ratelimit-remaining']).toBe('0');
   });

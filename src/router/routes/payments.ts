@@ -1,6 +1,12 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox';
 import { AUTH_ERRORS, BEARER, withErrors } from '../../api_models/common.js';
-import { IncomingWebhookEvent, MockPayParams, MockPayResponse, SignatureHeaders, WebhookResponse } from '../../api_models/payments.js';
+import {
+  IncomingWebhookEvent,
+  MockPayParams,
+  MockPayResponse,
+  SignatureHeaders,
+  WebhookResponse,
+} from '../../api_models/payments.js';
 import type { Flow } from '../../common_enums/flow.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
 import { handleEvent, mockSuccessEvent } from '../core/payments.js';
@@ -37,7 +43,9 @@ export const webhookServer =
         },
         schema: {
           tags: ['payments'],
-          operationId: 'IncomingWebhookReceive' satisfies Flow, security: [], summary: 'Signed payment provider webhook',
+          operationId: 'IncomingWebhookReceive' satisfies Flow,
+          security: [],
+          summary: 'Signed payment provider webhook',
           description: 'Header `X-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>." + raw body)>`.',
           headers: SignatureHeaders,
           body: IncomingWebhookEvent,
@@ -52,8 +60,16 @@ export const webhookServer =
         },
       },
       async (request) => {
-        const outcome = await serverWrap('IncomingWebhookReceive', state, request, (state) => handleEvent(state, request.body), noAuth);
-        return outcome === 'duplicate' ? { received: true as const, duplicate: true as const } : { received: true as const };
+        const outcome = await serverWrap(
+          'IncomingWebhookReceive',
+          state,
+          request,
+          (state) => handleEvent(state, request.body),
+          noAuth,
+        );
+        return outcome === 'duplicate'
+          ? { received: true as const, duplicate: true as const }
+          : { received: true as const };
       },
     );
   };
@@ -69,7 +85,8 @@ export const mockServer =
         preParsing: paymentWrite.guard(state),
         schema: {
           tags: ['payments'],
-          operationId: 'PaymentsMockPay' satisfies Flow, summary: 'Test hook: deliver a signed payment.succeeded webhook for an order',
+          operationId: 'PaymentsMockPay' satisfies Flow,
+          summary: 'Test hook: deliver a signed payment.succeeded webhook for an order',
           security: BEARER,
           params: MockPayParams,
           response: withErrors({ 202: MockPayResponse }, [...AUTH_ERRORS, 'VALIDATION_ERROR', 'ORDER_NOT_FOUND']),
@@ -91,7 +108,8 @@ export const mockServer =
           headers: { 'content-type': 'application/json', 'x-signature': signature },
           payload,
         });
-        if (delivery.statusCode >= 300) throw new ApiErrorResponse('INTERNAL_ERROR', 'Mock payment delivery failed', []);
+        if (delivery.statusCode >= 300)
+          throw new ApiErrorResponse('INTERNAL_ERROR', 'Mock payment delivery failed', []);
         return reply.code(202).send({ event_id: event.id });
       },
     );

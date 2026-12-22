@@ -19,9 +19,20 @@ export interface JwtCodec {
 }
 
 export function createJwtCodec(conf: Pick<Settings, 'JWT_SECRET'>): JwtCodec {
-  const sign = createSigner({ key: conf.JWT_SECRET.expose(), algorithm: 'HS256', expiresIn: TOKEN_TTL, iss: ISSUER, aud: AUDIENCE });
+  const sign = createSigner({
+    key: conf.JWT_SECRET.expose(),
+    algorithm: 'HS256',
+    expiresIn: TOKEN_TTL,
+    iss: ISSUER,
+    aud: AUDIENCE,
+  });
   // the algorithm allowlist is what rejects `alg: none` and key-confusion tokens
-  const verify = createVerifier({ key: conf.JWT_SECRET.expose(), algorithms: ['HS256'], allowedIss: ISSUER, allowedAud: AUDIENCE });
+  const verify = createVerifier({
+    key: conf.JWT_SECRET.expose(),
+    algorithms: ['HS256'],
+    allowedIss: ISSUER,
+    allowedAud: AUDIENCE,
+  });
   return {
     generate: (claims) => sign({ sub: claims.sub, role: claims.role }),
     decode: (token) => verify(token) as AuthToken,

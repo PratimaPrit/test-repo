@@ -17,10 +17,18 @@ const ABOUT_THE_ORDER =
 const LATE_QUESTION = /late|delay|long|slow|why/i;
 
 function intentOf(question: string): SupportIntent {
-  return !ABOUT_THE_ORDER.test(question) ? 'out_of_scope' : LATE_QUESTION.test(question) ? 'why_late' : 'where_is_my_order';
+  return !ABOUT_THE_ORDER.test(question)
+    ? 'out_of_scope'
+    : LATE_QUESTION.test(question)
+      ? 'why_late'
+      : 'where_is_my_order';
 }
 
-async function resolveOrder(state: SupportDeps, caller: SupportCaller, orderId: OrderId | undefined): Promise<Order | undefined> {
+async function resolveOrder(
+  state: SupportDeps,
+  caller: SupportCaller,
+  orderId: OrderId | undefined,
+): Promise<Order | undefined> {
   const { conn } = state.store;
   if (orderId !== undefined) {
     const order = await findOrder(conn, orderId);
@@ -31,7 +39,9 @@ async function resolveOrder(state: SupportDeps, caller: SupportCaller, orderId: 
     return order;
   } else {
     if (caller.role === 'admin') {
-      throw new ApiErrorResponse('VALIDATION_ERROR', 'order_id is required for admin callers', [{ path: 'body/order_id', message: 'is required' }]);
+      throw new ApiErrorResponse('VALIDATION_ERROR', 'order_id is required for admin callers', [
+        { path: 'body/order_id', message: 'is required' },
+      ]);
     }
     return (await findRecentOrdersOfCustomer(conn, caller.id, 1)).at(0);
   }
@@ -40,7 +50,12 @@ async function resolveOrder(state: SupportDeps, caller: SupportCaller, orderId: 
 const ran = (tools: SupportTools, name: ToolName, orderId: OrderId) =>
   tools.calls.some((call) => call.name === name && call.input.order_id === orderId);
 
-export async function ask(state: SupportDeps, caller: SupportCaller, question: string, orderId?: OrderId): Promise<SupportAskResponse> {
+export async function ask(
+  state: SupportDeps,
+  caller: SupportCaller,
+  question: string,
+  orderId?: OrderId,
+): Promise<SupportAskResponse> {
   const intent = intentOf(question);
   const order = await resolveOrder(state, caller, orderId);
   return order

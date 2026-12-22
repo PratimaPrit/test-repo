@@ -23,7 +23,9 @@ function latenessSentence(status: OrderStatus, delay: DelayAnalysis): string | n
     case 'CANCELLED':
       return null;
     case 'DELIVERED':
-      return delay.is_late ? `It arrived about ${minutes(delay.late_by_seconds)} min late. Reason: ${reason}` : 'It arrived on time';
+      return delay.is_late
+        ? `It arrived about ${minutes(delay.late_by_seconds)} min late. Reason: ${reason}`
+        : 'It arrived on time';
     case 'PLACED':
     case 'ACCEPTED':
     case 'READY':
@@ -43,7 +45,9 @@ export function composeAnswer(report: OrderStatusReport, delay: DelayAnalysis, i
     intent === 'out_of_scope' ? OUT_OF_SCOPE : null,
     `Status: ${report.status}`,
     STATUS_SENTENCE[report.status],
-    report.eta_seconds !== null && report.eta_seconds > 0 ? `Estimated arrival in about ${minutes(report.eta_seconds)} min` : null,
+    report.eta_seconds !== null && report.eta_seconds > 0
+      ? `Estimated arrival in about ${minutes(report.eta_seconds)} min`
+      : null,
     intent === 'why_late' ? latenessSentence(report.status, delay) : null,
   ];
   return `${parts.filter((part) => part !== null).join('. ')}.`;

@@ -117,7 +117,11 @@ export async function createOrder(
     // ON CONFLICT DO NOTHING waited for the concurrent insert to commit, so the winner's row is visible now
     const existing = await findOrderByIdempotencyKey(conn, customer.id, idempotencyKey);
     if (existing?.requestHash !== requestHash) {
-      throw new ApiErrorResponse('IDEMPOTENCY_KEY_REUSED', 'This Idempotency-Key was already used with a different request', []);
+      throw new ApiErrorResponse(
+        'IDEMPOTENCY_KEY_REUSED',
+        'This Idempotency-Key was already used with a different request',
+        [],
+      );
     }
     return { order: existing, replayed: true };
   }
@@ -126,7 +130,9 @@ export async function createOrder(
 async function storedLocation(state: Pick<AppState, 'store'>, userId: UserId): Promise<Point> {
   const user = await findUser(state.store.conn, userId);
   if (!user?.location) {
-    throw new ApiErrorResponse('VALIDATION_ERROR', 'A dropoff location is required', [{ path: 'body/dropoff', message: 'is required' }]);
+    throw new ApiErrorResponse('VALIDATION_ERROR', 'A dropoff location is required', [
+      { path: 'body/dropoff', message: 'is required' },
+    ]);
   }
   return user.location;
 }
@@ -136,7 +142,10 @@ export interface TrackingContext {
   siblings: Order[];
 }
 
-export async function trackingContext(state: Pick<AppState, 'store' | 'locations'>, order: Order): Promise<TrackingContext> {
+export async function trackingContext(
+  state: Pick<AppState, 'store' | 'locations'>,
+  order: Order,
+): Promise<TrackingContext> {
   if (order.riderId === null || isInTerminalState(order.status)) {
     return { riderPos: null, siblings: [] };
   } else {
@@ -159,7 +168,8 @@ export async function getOrderFor(state: Pick<AppState, 'store'>, orderId: Order
   const order = await findOrder(state.store.conn, orderId);
   if (!order) throw notFound();
   const allowed =
-    partyOf(order, actor) !== null || (actor.role === 'rider' && (await hasPendingOffer(state.store.conn, order.id, actor.id)));
+    partyOf(order, actor) !== null ||
+    (actor.role === 'rider' && (await hasPendingOffer(state.store.conn, order.id, actor.id)));
   if (!allowed) throw notFound();
   return order;
 }
@@ -202,7 +212,11 @@ export async function mayKeepTracking(
   orderId: OrderId,
   assignedTo: RiderId | null,
 ): Promise<boolean> {
-  return actor.role !== 'rider' || assignedTo === actor.id || (assignedTo === null && hasPendingOffer(state.store.conn, orderId, actor.id));
+  return (
+    actor.role !== 'rider' ||
+    assignedTo === actor.id ||
+    (assignedTo === null && hasPendingOffer(state.store.conn, orderId, actor.id))
+  );
 }
 
 // Caller holds the order row lock and has established that `target` is legal for `actor`.
@@ -223,7 +237,9 @@ export async function applyTransition(
 
   // cancelling an order that was paid for leaves money to give back
   const cancellation =
-    target === 'CANCELLED' ? { reason: reason ?? null, by: actor.role, refundDue: order.paymentStatus === 'paid' } : undefined;
+    target === 'CANCELLED'
+      ? { reason: reason ?? null, by: actor.role, refundDue: order.paymentStatus === 'paid' }
+      : undefined;
   const updated = await setOrderStatus(tx, order.id, target, cancellation);
 
   if (target === 'READY') await insertOutbox(tx, 'dispatch.requested', { order_id: order.id }, 0);

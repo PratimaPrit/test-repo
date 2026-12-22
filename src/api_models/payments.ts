@@ -11,7 +11,10 @@ export const IncomingWebhookEvent = Type.Object({
 });
 export type IncomingWebhookEvent = Static<typeof IncomingWebhookEvent>;
 
-export const WebhookResponse = Type.Object({ received: Type.Literal(true), duplicate: Type.Optional(Type.Literal(true)) });
+export const WebhookResponse = Type.Object({
+  received: Type.Literal(true),
+  duplicate: Type.Optional(Type.Literal(true)),
+});
 
 // Required. A missing or malformed value is answered 401 by the signature check, which runs before this schema.
 export const SignatureHeaders = Type.Object({

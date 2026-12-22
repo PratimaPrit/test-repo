@@ -38,7 +38,10 @@ export interface RiderLocationStore {
 // Both keys are written only by `ping` and `pingMany`, which take rider ids, so a member read back is one.
 const riderIdOf = (member: string) => member as RiderId;
 
-export function makeRiderLocationStore(redis: RedisConnectionPool, conf: Pick<Settings, 'RIDER_OFFLINE_AFTER_MS'>): RiderLocationStore {
+export function makeRiderLocationStore(
+  redis: RedisConnectionPool,
+  conf: Pick<Settings, 'RIDER_OFFLINE_AFTER_MS'>,
+): RiderLocationStore {
   const staleBefore = () => Date.now() - conf.RIDER_OFFLINE_AFTER_MS;
 
   return {
@@ -57,7 +60,10 @@ export function makeRiderLocationStore(redis: RedisConnectionPool, conf: Pick<Se
     async pingMany(entries) {
       if (entries.length > 0) {
         const ts = Date.now();
-        const pipeline = redis.pipeline().geoAdd(GEO_KEY, entries.map(({ id, point }) => ({ member: id, point })));
+        const pipeline = redis.pipeline().geoAdd(
+          GEO_KEY,
+          entries.map(({ id, point }) => ({ member: id, point })),
+        );
         for (const { id } of entries) pipeline.sortedSetAdd(SEEN_KEY, ts, id);
         await pipeline.exec();
       }
@@ -66,7 +72,13 @@ export function makeRiderLocationStore(redis: RedisConnectionPool, conf: Pick<Se
     // Freshness is decided here, at read time, so correctness never depends on the offline sweeper having run.
     async nearby(center, radiusM, count) {
       const found = await redis.geoSearchByRadius(GEO_KEY, center, radiusM, count);
-      const seen = found.length === 0 ? [] : await redis.sortedSetScores(SEEN_KEY, found.map((entry) => entry.member));
+      const seen =
+        found.length === 0
+          ? []
+          : await redis.sortedSetScores(
+              SEEN_KEY,
+              found.map((entry) => entry.member),
+            );
       const cutoff = staleBefore();
       const riders = found
         .filter((_, index) => seen[index] !== undefined && seen[index] >= cutoff)
@@ -76,7 +88,10 @@ export function makeRiderLocationStore(redis: RedisConnectionPool, conf: Pick<Se
     },
 
     async position(riderId) {
-      const [at, ts] = await Promise.all([redis.geoPosition(GEO_KEY, riderId), redis.sortedSetScore(SEEN_KEY, riderId)]);
+      const [at, ts] = await Promise.all([
+        redis.geoPosition(GEO_KEY, riderId),
+        redis.sortedSetScore(SEEN_KEY, riderId),
+      ]);
       return at === undefined || ts === undefined || ts < staleBefore() ? null : { ...at, ts };
     },
 

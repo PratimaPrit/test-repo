@@ -35,7 +35,12 @@ describe('secret masking', () => {
 
     const lines: string[] = [];
     pino({}, { write: (line: string) => lines.push(line) }).info({ conf }, 'boot');
-    const printed = [JSON.stringify(conf), inspect(conf, { depth: null }), String(Object.values(conf)), lines.join('')].join('\n');
+    const printed = [
+      JSON.stringify(conf),
+      inspect(conf, { depth: null }),
+      String(Object.values(conf)),
+      lines.join(''),
+    ].join('\n');
 
     for (const value of Object.values(credentials)) expect(printed).not.toContain(value);
     // ordinary settings stay readable

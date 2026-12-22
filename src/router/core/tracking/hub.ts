@@ -106,7 +106,12 @@ export function makeHub(state: HubState): TrackingHub {
     const before = entry.loaded?.order;
     const loaded = await reload(orderId, entry);
     if (loaded) {
-      const type = before?.status !== loaded.order.status ? 'status' : before.riderId !== loaded.order.riderId ? 'assignment' : 'eta';
+      const type =
+        before?.status !== loaded.order.status
+          ? 'status'
+          : before.riderId !== loaded.order.riderId
+            ? 'assignment'
+            : 'eta';
       emit(entry, toEvent(type, loaded, offlineAfterMs), isInTerminalState(loaded.order.status));
     }
   }
@@ -141,7 +146,8 @@ export function makeHub(state: HubState): TrackingHub {
           if (entry) {
             void enqueue(entry, async () => {
               const loaded = await reload(orderId, entry);
-              if (loaded) emit(entry, toEvent(signal.type, loaded, offlineAfterMs), isInTerminalState(loaded.order.status));
+              if (loaded)
+                emit(entry, toEvent(signal.type, loaded, offlineAfterMs), isInTerminalState(loaded.order.status));
             });
           }
         },
@@ -151,13 +157,15 @@ export function makeHub(state: HubState): TrackingHub {
             if (entry?.loaded) {
               entry.loaded.riderPos = at;
               const event = toEvent('location', entry.loaded, offlineAfterMs);
-              const jumped = event.eta_seconds !== null && entry.lastEta != null && event.eta_seconds > entry.lastEta + ETA_JUMP_S;
+              const jumped =
+                event.eta_seconds !== null && entry.lastEta != null && event.eta_seconds > entry.lastEta + ETA_JUMP_S;
               if (jumped) {
                 // A ping travels faster than a status change, so it can be measured against a status that is already
                 // out of date. Before telling anyone their delivery got later, the order is read again.
                 void enqueue(entry, async () => {
                   const loaded = await reload(orderId, entry);
-                  if (loaded) emit(entry, toEvent('location', loaded, offlineAfterMs), isInTerminalState(loaded.order.status));
+                  if (loaded)
+                    emit(entry, toEvent('location', loaded, offlineAfterMs), isInTerminalState(loaded.order.status));
                 });
               } else {
                 emit(entry, event, false);

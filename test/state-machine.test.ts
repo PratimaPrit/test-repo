@@ -47,7 +47,9 @@ describe('order state machine', () => {
     const placed = await t.placeOrder(customer, restaurant);
     const skip = await t.setStatus(customer, placed.id, 'DELIVERED');
     expect([skip.status, (skip.body as ErrorReply).error.code]).toEqual([409, 'ILLEGAL_TRANSITION']);
-    expect((skip.body as ErrorReply).error.details).toEqual([{ from: 'PLACED', to: 'DELIVERED', allowed: ['ACCEPTED', 'CANCELLED'] }]);
+    expect((skip.body as ErrorReply).error.details).toEqual([
+      { from: 'PLACED', to: 'DELIVERED', allowed: ['ACCEPTED', 'CANCELLED'] },
+    ]);
 
     const ready = await t.paidReadyOrder(customer, restaurant);
     const backwards = await t.setStatus(restaurant, ready.id, 'ACCEPTED');

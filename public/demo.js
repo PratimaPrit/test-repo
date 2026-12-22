@@ -161,7 +161,11 @@ function describeError(err) {
 function addLog(kind, text, isError) {
   const row = document.createElement('li');
   if (isError) row.className = 'error';
-  for (const [cls, value] of [['time', new Date().toLocaleTimeString()], ['kind', kind], ['text', text]]) {
+  for (const [cls, value] of [
+    ['time', new Date().toLocaleTimeString()],
+    ['kind', kind],
+    ['text', text],
+  ]) {
     const span = document.createElement('span');
     span.className = cls;
     span.textContent = value;
@@ -435,7 +439,9 @@ async function runDemo() {
       await api('POST', `/api/payments/mock/${encodeURIComponent(order.id)}/pay`, { token: customer.token, signal });
     } catch (err) {
       if (err instanceof ApiError && err.status === 404) {
-        throw new Error('The mock payment provider is disabled. Start the server with MOCK_PAYMENTS_ENABLED=true to run the demo.');
+        throw new Error(
+          'The mock payment provider is disabled. Start the server with MOCK_PAYMENTS_ENABLED=true to run the demo.',
+        );
       }
       throw err;
     }
@@ -451,7 +457,9 @@ async function runDemo() {
     }
 
     step('Restaurant marks the order READY');
-    applyOrder(await api('POST', `${orderPath}/status`, { token: restaurant.token, body: { status: 'READY' }, signal }));
+    applyOrder(
+      await api('POST', `${orderPath}/status`, { token: restaurant.token, body: { status: 'READY' }, signal }),
+    );
 
     let pos = riderStart(pickup, dropoff);
     const ping = async () => {
@@ -465,12 +473,16 @@ async function runDemo() {
       await ping();
       const res = await api('GET', `${riderPath}/offers`, { token: rider.token, signal });
       offer = res.offers.find((o) => o.order_id === order.id) ?? null;
-      if (!offer && i >= 45) throw new Error('No offer reached the rider. Is the dispatch worker running (ROLE=all or worker)?');
+      if (!offer && i >= 45)
+        throw new Error('No offer reached the rider. Is the dispatch worker running (ROLE=all or worker)?');
       if (!offer) await sleep(1000, signal);
     }
 
     step('Rider accepts the offer');
-    await api('POST', `${riderPath}/offers/${encodeURIComponent(offer.offer_id)}/accept`, { token: rider.token, signal });
+    await api('POST', `${riderPath}/offers/${encodeURIComponent(offer.offer_id)}/accept`, {
+      token: rider.token,
+      signal,
+    });
 
     const moveTo = async (target) => {
       const from = pos;

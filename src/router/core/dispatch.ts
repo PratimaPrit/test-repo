@@ -45,9 +45,21 @@ export type DispatchOutcome = 'offered' | 'not_dispatchable' | 'no_candidates';
 const dispatchable = (order: Order | undefined): order is Order =>
   order !== undefined && order.status === 'READY' && order.riderId === null;
 
-async function candidatesAmong(state: DispatchDeps, order: Order, nearby: readonly NearbyRider[]): Promise<Candidate[]> {
+async function candidatesAmong(
+  state: DispatchDeps,
+  order: Order,
+  nearby: readonly NearbyRider[],
+): Promise<Candidate[]> {
   const { conn } = state.store;
-  const eligible = nearby.length === 0 ? [] : await findEligibleRiders(conn, nearby.map((rider) => rider.id), order.id, order.dispatchRound);
+  const eligible =
+    nearby.length === 0
+      ? []
+      : await findEligibleRiders(
+          conn,
+          nearby.map((rider) => rider.id),
+          order.id,
+          order.dispatchRound,
+        );
   const eligibleIds = new Set(eligible.map((rider) => rider.id));
   const active = eligibleIds.size === 0 ? [] : await findActiveOrdersOfRiders(conn, [...eligibleIds]);
   const activeByRider = Map.groupBy(active, (held) => held.riderId);
@@ -84,7 +96,9 @@ async function findCandidates(state: DispatchDeps, order: Order, surge: number):
 export async function dispatchOrder(state: DispatchDeps, orderId: OrderId): Promise<DispatchOutcome> {
   const { conn } = state.store;
   const order = await findOrder(conn, orderId);
-  return dispatchable(order) && !(await hasPendingOffer(conn, orderId)) ? offerToBestRider(state, order) : 'not_dispatchable';
+  return dispatchable(order) && !(await hasPendingOffer(conn, orderId))
+    ? offerToBestRider(state, order)
+    : 'not_dispatchable';
 }
 
 async function offerToBestRider(state: DispatchDeps, order: Order): Promise<DispatchOutcome> {
@@ -104,7 +118,9 @@ async function placeOffer(state: DispatchDeps, orderId: OrderId, ranked: readonl
   try {
     return await state.store.transaction(async (tx) => {
       const locked = await lockOrder(tx, orderId);
-      return dispatchable(locked) && !(await hasPendingOffer(tx, orderId)) ? offerFirstFree(state, tx, locked, ranked) : 'not_dispatchable';
+      return dispatchable(locked) && !(await hasPendingOffer(tx, orderId))
+        ? offerFirstFree(state, tx, locked, ranked)
+        : 'not_dispatchable';
     });
   } catch (err) {
     // offers_one_pending_per_order: another worker placed the offer first
@@ -113,7 +129,12 @@ async function placeOffer(state: DispatchDeps, orderId: OrderId, ranked: readonl
   }
 }
 
-async function offerFirstFree(state: DispatchDeps, tx: Transaction, order: Order, ranked: readonly Ranked[]): Promise<DispatchOutcome> {
+async function offerFirstFree(
+  state: DispatchDeps,
+  tx: Transaction,
+  order: Order,
+  ranked: readonly Ranked[],
+): Promise<DispatchOutcome> {
   // the offer holds one capacity slot until it is accepted, expires or is cancelled
   let at = 0;
   while (at < ranked.length && !(await reserveSlot(tx, ranked[at].riderId))) at += 1;
@@ -137,23 +158,36 @@ async function offerFirstFree(state: DispatchDeps, tx: Transaction, order: Order
       actor: SYSTEM,
       meta: { offer_id: offer.id, rider_id: offer.riderId, outcome: 'created' },
     });
-    await insertOutbox(tx, 'offer.expire', { offer_id: offer.id, order_id: order.id }, state.conf.OFFER_TTL_MS + EXPIRY_JOB_SLACK_MS);
+    await insertOutbox(
+      tx,
+      'offer.expire',
+      { offer_id: offer.id, order_id: order.id },
+      state.conf.OFFER_TTL_MS + EXPIRY_JOB_SLACK_MS,
+    );
   }
   return choice ? 'offered' : 'no_candidates';
 }
 
 export type AcceptResult =
-  | { outcome: 'accepted'; offer: Offer; order: Order }
-  | { outcome: 'not_found' }
-  | { outcome: 'unavailable' };
+  { outcome: 'accepted'; offer: Offer; order: Order } | { outcome: 'not_found' } | { outcome: 'unavailable' };
 
-export async function acceptOffer(state: Pick<AppState, 'store'>, rider: UserActor, offerId: OfferId): Promise<AcceptResult> {
+export async function acceptOffer(
+  state: Pick<AppState, 'store'>,
+  rider: UserActor,
+  offerId: OfferId,
+): Promise<AcceptResult> {
   const found = await findOffer(state.store.conn, offerId);
-  return found?.riderId === rider.id ? state.store.transaction((tx) => settleOffer(tx, rider, found)) : { outcome: 'not_found' };
+  return found?.riderId === rider.id
+    ? state.store.transaction((tx) => settleOffer(tx, rider, found))
+    : { outcome: 'not_found' };
 }
 
 // The rejecting branches commit their cleanup, which is why they are results and not thrown errors.
-async function settleOffer(tx: Transaction, rider: UserActor, { id: offerId, orderId, riderId }: Offer): Promise<AcceptResult> {
+async function settleOffer(
+  tx: Transaction,
+  rider: UserActor,
+  { id: offerId, orderId, riderId }: Offer,
+): Promise<AcceptResult> {
   const order = await lockOrder(tx, orderId);
   const offer = await lockOffer(tx, offerId);
   if (!order) {
@@ -165,7 +199,12 @@ async function settleOffer(tx: Transaction, rider: UserActor, { id: offerId, ord
   } else if (offer.due) {
     await resolveOffer(tx, offerId, 'EXPIRED');
     await releaseSlot(tx, riderId);
-    await insertOrderEvent(tx, { orderId, type: 'offer', actor: SYSTEM, meta: { offer_id: offerId, rider_id: riderId, outcome: 'expired' } });
+    await insertOrderEvent(tx, {
+      orderId,
+      type: 'offer',
+      actor: SYSTEM,
+      meta: { offer_id: offerId, rider_id: riderId, outcome: 'expired' },
+    });
     await insertOutbox(tx, 'dispatch.requested', { order_id: orderId }, 0);
     return { outcome: 'unavailable' };
   } else if (!dispatchable(order)) {
@@ -176,9 +215,17 @@ async function settleOffer(tx: Transaction, rider: UserActor, { id: offerId, ord
     await resolveOffer(tx, offerId, 'ACCEPTED');
     const assigned = await assignRider(tx, orderId, riderId);
     const others = await findOtherActiveOrderIds(tx, riderId, orderId);
-    const batchId = offer.batchedWith !== null && others.includes(offer.batchedWith) ? await joinBatch(tx, orderId, offer.batchedWith) : assigned.batchId;
+    const batchId =
+      offer.batchedWith !== null && others.includes(offer.batchedWith)
+        ? await joinBatch(tx, orderId, offer.batchedWith)
+        : assigned.batchId;
     await confirmSlot(tx, riderId);
-    await insertOrderEvent(tx, { orderId, type: 'assignment', actor: rider, meta: { offer_id: offerId, batched_with: offer.batchedWith } });
+    await insertOrderEvent(tx, {
+      orderId,
+      type: 'assignment',
+      actor: rider,
+      meta: { offer_id: offerId, batched_with: offer.batchedWith },
+    });
     await insertOutbox(tx, 'order.event', { type: 'assignment', order_id: orderId }, 0);
     for (const otherId of others) await insertOutbox(tx, 'order.event', { type: 'route', order_id: otherId }, 0);
     return { outcome: 'accepted', offer: { ...offer, status: 'ACCEPTED' }, order: { ...assigned, batchId } };
@@ -192,13 +239,22 @@ async function joinBatch(tx: Transaction, orderId: OrderId, partnerId: OrderId) 
   return batchId;
 }
 
-async function expire(state: Pick<AppState, 'store'>, { id, orderId }: OfferRef, mode: 'due' | 'force'): Promise<boolean> {
+async function expire(
+  state: Pick<AppState, 'store'>,
+  { id, orderId }: OfferRef,
+  mode: 'due' | 'force',
+): Promise<boolean> {
   return state.store.transaction(async (tx) => {
     await lockOrder(tx, orderId);
     const expired = await expirePendingOffer(tx, id, mode);
     if (expired) {
       await releaseSlot(tx, expired.riderId);
-      await insertOrderEvent(tx, { orderId, type: 'offer', actor: SYSTEM, meta: { offer_id: id, rider_id: expired.riderId, outcome: 'expired' } });
+      await insertOrderEvent(tx, {
+        orderId,
+        type: 'offer',
+        actor: SYSTEM,
+        meta: { offer_id: id, rider_id: expired.riderId, outcome: 'expired' },
+      });
       await insertOutbox(tx, 'dispatch.requested', { order_id: orderId }, 0);
     }
     return expired !== undefined;
@@ -212,4 +268,5 @@ export async function expireOffersForRider(state: Pick<AppState, 'store'>, rider
   for (const offer of await findPendingOffersOfRider(state.store.conn, riderId)) await expire(state, offer, 'force');
 }
 
-export const listOpenOffers = (state: Pick<AppState, 'store'>, riderId: RiderId) => findOpenOffersOfRider(state.store.conn, riderId);
+export const listOpenOffers = (state: Pick<AppState, 'store'>, riderId: RiderId) =>
+  findOpenOffersOfRider(state.store.conn, riderId);

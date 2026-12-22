@@ -10,7 +10,12 @@ const Account = {
 
 // One schema per role: what a role must supply is a type, not a handler check. `admin` has no variant, so it cannot self-register.
 export const SignUpRequest = Type.Union([
-  Type.Object({ role: Type.Literal('customer'), ...Account, lat: Type.Optional(Latitude), lng: Type.Optional(Longitude) }),
+  Type.Object({
+    role: Type.Literal('customer'),
+    ...Account,
+    lat: Type.Optional(Latitude),
+    lng: Type.Optional(Longitude),
+  }),
   Type.Object({ role: Type.Literal('restaurant'), ...Account, lat: Latitude, lng: Longitude }),
   Type.Object({
     role: Type.Literal('rider'),

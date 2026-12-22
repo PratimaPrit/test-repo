@@ -2,7 +2,8 @@ import type { FastifyRequest } from 'fastify';
 
 export type Json = Record<string, unknown>;
 
-export const isObject = (value: unknown): value is Json => typeof value === 'object' && value !== null && !Array.isArray(value);
+export const isObject = (value: unknown): value is Json =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
 
 // Copies an alternative spelling onto the contract's field name, unless the contract's name was sent as well.
 export function rename(target: Json, from: string, to: string) {

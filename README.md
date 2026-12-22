@@ -203,6 +203,7 @@ Request and response bodies, error codes and the event stream format are in the 
 ## Testing
 
 ```sh
+npm run format:check     # `npm run format` fixes what it reports
 npm run typecheck
 npm test                 # needs `npm run infra`
 ```

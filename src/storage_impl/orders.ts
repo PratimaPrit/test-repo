@@ -13,7 +13,8 @@ export const findActiveOrdersOfRiders = many(query.findActiveOrdersOfRiders, ord
 export const findRecentOrdersOfCustomer = many(query.findRecentOrdersOfCustomer, orderFromStorage);
 export const findOrdersCreatedSince = many(query.findOrdersCreatedSince, orderFromStorage);
 
-export const findActiveOrdersOfRider = (conn: Connection, riderId: RiderId) => findActiveOrdersOfRiders(conn, [riderId]);
+export const findActiveOrdersOfRider = (conn: Connection, riderId: RiderId) =>
+  findActiveOrdersOfRiders(conn, [riderId]);
 
 // undefined when (customer, idempotency key) already has an order
 export async function insertOrder(tx: Transaction, order: OrderNew): Promise<Order | undefined> {

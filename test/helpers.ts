@@ -33,7 +33,11 @@ export function sleep(ms: number): Promise<void> {
   return promise;
 }
 
-export async function waitFor<T>(probe: () => Promise<T | undefined | null | false>, timeoutMs = 4000, everyMs = 25): Promise<T> {
+export async function waitFor<T>(
+  probe: () => Promise<T | undefined | null | false>,
+  timeoutMs = 4000,
+  everyMs = 25,
+): Promise<T> {
   const deadline = Date.now() + timeoutMs;
   let value = await probe();
   while (!value) {
@@ -89,10 +93,17 @@ export interface TestApp {
   app: FastifyInstance;
   state: OwnedAppState;
   call<T = any>(method: 'GET' | 'POST', url: string, options?: CallOptions): Promise<Reply<T>>;
-  actors(counts: Partial<Record<'riders' | 'restaurants' | 'customers', number>>, options?: { capacity?: number; near?: Point }): Promise<Actors>;
+  actors(
+    counts: Partial<Record<'riders' | 'restaurants' | 'customers', number>>,
+    options?: { capacity?: number; near?: Point },
+  ): Promise<Actors>;
   token(role: Role, id?: UserId): string;
   webhook(event: object, options?: { timestamp?: number; signature?: string }): Promise<Reply<any>>;
-  placeOrder(customer: Credential, restaurant: Credential, options?: { dropoff?: Point; key?: string }): Promise<OrderResponse>;
+  placeOrder(
+    customer: Credential,
+    restaurant: Credential,
+    options?: { dropoff?: Point; key?: string },
+  ): Promise<OrderResponse>;
   pay(order: Pick<OrderResponse, 'id' | 'total'>): Promise<Reply<any>>;
   setStatus(actor: Credential, orderId: OrderId, status: OrderStatus | string, reason?: string): Promise<Reply<any>>;
   paidOrder(customer: Credential, restaurant: Credential, options?: { dropoff?: Point }): Promise<OrderResponse>;
@@ -175,7 +186,11 @@ export async function startTestApp(overrides: SettingsInput = {}, { workers = tr
         body: { riders: 0, restaurants: 0, customers: 0, ...counts, near, rider_capacity: capacity },
       });
       const placed = <C extends { id: UserId; token: string }>(actor: C) => ({ ...actor, near });
-      return { riders: body.riders.map(placed), restaurants: body.restaurants.map(placed), customers: body.customers.map(placed) };
+      return {
+        riders: body.riders.map(placed),
+        restaurants: body.restaurants.map(placed),
+        customers: body.customers.map(placed),
+      };
     },
 
     token: (role, id = generateId(role)) => state.jwt.generate({ sub: id, role }),
@@ -185,7 +200,10 @@ export async function startTestApp(overrides: SettingsInput = {}, { workers = tr
       const res = await app.inject({
         method: 'POST',
         url: '/api/payments/webhook',
-        headers: { 'content-type': 'application/json', 'x-signature': signature ?? sign(payload, WEBHOOK_SECRET, timestamp) },
+        headers: {
+          'content-type': 'application/json',
+          'x-signature': signature ?? sign(payload, WEBHOOK_SECRET, timestamp),
+        },
         payload,
       });
       return { status: res.statusCode, headers: res.headers, body: res.json() };
@@ -202,10 +220,17 @@ export async function startTestApp(overrides: SettingsInput = {}, { workers = tr
     },
 
     pay: (order) =>
-      t.webhook({ id: `evt_${randomUUID()}`, type: 'payment.succeeded', data: { order_id: order.id, amount: order.total } }),
+      t.webhook({
+        id: `evt_${randomUUID()}`,
+        type: 'payment.succeeded',
+        data: { order_id: order.id, amount: order.total },
+      }),
 
     setStatus: (actor, orderId, status, reason) =>
-      t.call('POST', `/api/orders/${orderId}/status`, { token: actor.token, body: { status, ...(reason && { reason }) } }),
+      t.call('POST', `/api/orders/${orderId}/status`, {
+        token: actor.token,
+        body: { status, ...(reason && { reason }) },
+      }),
 
     async paidOrder(customer, restaurant, options) {
       const order = await t.placeOrder(customer, restaurant, options);
@@ -228,7 +253,8 @@ export async function startTestApp(overrides: SettingsInput = {}, { workers = tr
       return res.body.offers;
     },
 
-    accept: (rider, offerId) => t.call('POST', `/api/riders/${rider.id}/offers/${offerId}/accept`, { token: rider.token }),
+    accept: (rider, offerId) =>
+      t.call('POST', `/api/riders/${rider.id}/offers/${offerId}/accept`, { token: rider.token }),
 
     async takeOffer(rider, orderId) {
       const offer = await waitFor(async () => (await t.offers(rider)).find((o) => o.order_id === orderId));

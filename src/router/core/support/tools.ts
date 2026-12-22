@@ -137,16 +137,20 @@ export function makeTools(state: Pick<AppState, 'store' | 'locations'>, caller: 
     getDelayAnalysis: (orderId) =>
       recorded('get_delay_analysis', { order_id: orderId }, async () => {
         const order = await owned(orderId);
-        return order ? classifyDelay(order, (await countExpiredOffers(conn, [order.id])).get(order.id) ?? 0, new Date()) : NOT_FOUND;
+        return order
+          ? classifyDelay(order, (await countExpiredOffers(conn, [order.id])).get(order.id) ?? 0, new Date())
+          : NOT_FOUND;
       }),
 
     listMyOrders: () =>
       recorded('list_my_orders', {}, async () => ({
-        orders: (caller.role === 'customer' ? await findRecentOrdersOfCustomer(conn, caller.id, 5) : []).map((order) => ({
-          order_id: order.id,
-          status: order.status,
-          placed_at: order.createdAt.toISOString(),
-        })),
+        orders: (caller.role === 'customer' ? await findRecentOrdersOfCustomer(conn, caller.id, 5) : []).map(
+          (order) => ({
+            order_id: order.id,
+            status: order.status,
+            placed_at: order.createdAt.toISOString(),
+          }),
+        ),
       })),
 
     async invoke(name, input) {

@@ -35,7 +35,8 @@ export const server =
         preValidation: acceptPointAliases,
         schema: {
           tags,
-          operationId: 'RiderLocationUpdate' satisfies Flow, summary: 'Report the rider position (also the liveness signal)',
+          operationId: 'RiderLocationUpdate' satisfies Flow,
+          summary: 'Report the rider position (also the liveness signal)',
           security: BEARER,
           params: RiderIdParams,
           body: PointSchema,
@@ -61,14 +62,21 @@ export const server =
         preParsing: riderRead.guard(state),
         schema: {
           tags,
-          operationId: 'RiderRetrieve' satisfies Flow, summary: 'Rider capacity, load and presence',
+          operationId: 'RiderRetrieve' satisfies Flow,
+          summary: 'Rider capacity, load and presence',
           security: BEARER,
           params: RiderIdParams,
           response: withErrors({ 200: RiderResponse }, [...readErrors, 'NOT_FOUND']),
         },
       },
       (request) =>
-        serverWrap('RiderRetrieve', state, request, async (state) => riderResponse(await getRiderState(state, request.params.id)), riderRead),
+        serverWrap(
+          'RiderRetrieve',
+          state,
+          request,
+          async (state) => riderResponse(await getRiderState(state, request.params.id)),
+          riderRead,
+        ),
     );
 
     app.get(
@@ -77,7 +85,8 @@ export const server =
         preParsing: riderRead.guard(state),
         schema: {
           tags,
-          operationId: 'RiderRouteRetrieve' satisfies Flow, summary: 'Ordered stops for the rider’s active orders',
+          operationId: 'RiderRouteRetrieve' satisfies Flow,
+          summary: 'Ordered stops for the rider’s active orders',
           security: BEARER,
           params: RiderIdParams,
           response: withErrors({ 200: RiderRouteResponse }, readErrors),
@@ -99,7 +108,8 @@ export const server =
         preParsing: riderRead.guard(state),
         schema: {
           tags,
-          operationId: 'RiderOffersList' satisfies Flow, summary: 'Offers currently awaiting this rider',
+          operationId: 'RiderOffersList' satisfies Flow,
+          summary: 'Offers currently awaiting this rider',
           security: BEARER,
           params: RiderIdParams,
           response: withErrors({ 200: OfferListResponse }, readErrors),
@@ -121,7 +131,8 @@ export const server =
         preParsing: riderWrite.guard(state),
         schema: {
           tags,
-          operationId: 'RiderOfferAccept' satisfies Flow, summary: 'Accept an offer (idempotent)',
+          operationId: 'RiderOfferAccept' satisfies Flow,
+          summary: 'Accept an offer (idempotent)',
           security: BEARER,
           params: OfferParams,
           response: withErrors({ 200: OfferAcceptResponse }, [...readErrors, 'OFFER_NOT_FOUND', 'OFFER_NOT_AVAILABLE']),
@@ -139,7 +150,11 @@ export const server =
               case 'not_found':
                 throw new ApiErrorResponse('OFFER_NOT_FOUND', 'Offer not found', []);
               case 'unavailable':
-                throw new ApiErrorResponse('OFFER_NOT_AVAILABLE', 'This offer has expired or the order was assigned elsewhere', []);
+                throw new ApiErrorResponse(
+                  'OFFER_NOT_AVAILABLE',
+                  'This offer has expired or the order was assigned elsewhere',
+                  [],
+                );
               case 'accepted':
                 return {
                   offer_id: result.offer.id,

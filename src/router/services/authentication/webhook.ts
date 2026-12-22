@@ -16,7 +16,13 @@ export function sign(rawBody: Buffer | string, secret: Secret, timestamp: number
 }
 
 // The MAC covers the exact bytes received, so this must run before the body is parsed or re-serialized.
-export function verify(rawBody: Buffer, header: string | undefined, secret: Secret, toleranceS: number, nowS: number): void {
+export function verify(
+  rawBody: Buffer,
+  header: string | undefined,
+  secret: Secret,
+  toleranceS: number,
+  nowS: number,
+): void {
   const parts = header === undefined ? null : HEADER.exec(header);
   if (parts === null) throw new ApiErrorResponse('INVALID_SIGNATURE', 'Missing or malformed X-Signature header', []);
   const timestamp = Number(parts[1]);
@@ -35,7 +41,13 @@ export class WebhookSignatureAuth implements AuthenticateAndFetch<Buffer> {
   async authenticateAndFetch(request: FastifyRequest, state: Pick<AppState, 'conf'>): Promise<Buffer> {
     const raw = Buffer.isBuffer(request.body) ? request.body : Buffer.alloc(0);
     const { WEBHOOK_SECRET, WEBHOOK_TOLERANCE_S } = state.conf;
-    verify(raw, request.headers['x-signature']?.toString(), WEBHOOK_SECRET, WEBHOOK_TOLERANCE_S, Math.floor(Date.now() / 1000));
+    verify(
+      raw,
+      request.headers['x-signature']?.toString(),
+      WEBHOOK_SECRET,
+      WEBHOOK_TOLERANCE_S,
+      Math.floor(Date.now() / 1000),
+    );
     return raw;
   }
 }

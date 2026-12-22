@@ -53,7 +53,11 @@ const FRAMEWORK_CODES: Partial<Record<number, ErrorCode>> = {
 // Postgres connection loss and lock timeouts: the request is safe to retry, so they are 503 rather than 500
 const UNAVAILABLE_STATE = /^(08|53|57P|55P03|40P01|ECONN|ETIMEDOUT|EPIPE)/;
 // a Redis failure that is a bug in our own payloads, not an outage
-const REDIS_BUG_KINDS: ReadonlySet<string> = new Set(['JsonSerializationFailed', 'JsonDeserializationFailed', 'InvalidConfiguration']);
+const REDIS_BUG_KINDS: ReadonlySet<string> = new Set([
+  'JsonSerializationFailed',
+  'JsonDeserializationFailed',
+  'InvalidConfiguration',
+]);
 
 function isUnavailable(err: unknown): boolean {
   if (!(err instanceof Error)) {
@@ -67,12 +71,16 @@ function isUnavailable(err: unknown): boolean {
 }
 
 function toApiError(err: FastifyError | ApiErrorResponse): ApiErrorResponse {
-  const code = err instanceof ApiErrorResponse || err.statusCode === undefined ? undefined : FRAMEWORK_CODES[err.statusCode];
+  const code =
+    err instanceof ApiErrorResponse || err.statusCode === undefined ? undefined : FRAMEWORK_CODES[err.statusCode];
   if (err instanceof ApiErrorResponse) {
     return err;
   } else if (err.validation !== undefined && err.validationContext !== undefined) {
     const context = err.validationContext;
-    const details = err.validation.map((issue) => ({ path: `${context}${issue.instancePath}`, message: issue.message }));
+    const details = err.validation.map((issue) => ({
+      path: `${context}${issue.instancePath}`,
+      message: issue.message,
+    }));
     return new ApiErrorResponse('VALIDATION_ERROR', 'Request validation failed', details);
   } else if (code) {
     return new ApiErrorResponse(code, err.message, []);
@@ -92,7 +100,11 @@ export function registerErrorHandlers(app: FastifyInstance): void {
     return reply.code(error.statusCode).send(errorBody(error, request.id));
   });
   app.setNotFoundHandler((request, reply) => {
-    const error = new ApiErrorResponse('NOT_FOUND', `Route ${request.method} ${request.url.split('?')[0]} not found`, []);
+    const error = new ApiErrorResponse(
+      'NOT_FOUND',
+      `Route ${request.method} ${request.url.split('?')[0]} not found`,
+      [],
+    );
     return reply.code(error.statusCode).send(errorBody(error, request.id));
   });
 }

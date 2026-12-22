@@ -60,7 +60,11 @@ export async function mkApp(state: AppState): Promise<FastifyInstance> {
     },
   });
   if (conf.CORS_ORIGINS !== undefined) {
-    await app.register(cors, { origin: conf.CORS_ORIGINS.split(',').map((origin) => origin.trim()).filter(Boolean) });
+    await app.register(cors, {
+      origin: conf.CORS_ORIGINS.split(',')
+        .map((origin) => origin.trim())
+        .filter(Boolean),
+    });
   }
 
   if (conf.RATE_LIMIT_ENABLED) {
@@ -74,7 +78,8 @@ export async function mkApp(state: AppState): Promise<FastifyInstance> {
       // fail open: a Redis outage must not take the API down with it
       skipOnError: true,
       keyGenerator: principalKey,
-      errorResponseBuilder: (_request, context) => new ApiErrorResponse('RATE_LIMITED', `Rate limit exceeded, retry in ${context.after}`, []),
+      errorResponseBuilder: (_request, context) =>
+        new ApiErrorResponse('RATE_LIMITED', `Rate limit exceeded, retry in ${context.after}`, []),
     });
   }
 

@@ -3,7 +3,16 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { offers, orders, riders } from '../src/drizzle_models/schema/index.js';
 import type { OrderId } from '../src/common_utils/id_type.js';
 import { dispatchOrder, expireOffer, expireOffersForRider } from '../src/router/core/dispatch.js';
-import { area, offset, sleep, startTestApp, waitFor, type Credential, type ErrorReply, type TestApp } from './helpers.js';
+import {
+  area,
+  offset,
+  sleep,
+  startTestApp,
+  waitFor,
+  type Credential,
+  type ErrorReply,
+  type TestApp,
+} from './helpers.js';
 
 const ONLINE = { RIDER_OFFLINE_AFTER_MS: 60_000 };
 
@@ -12,7 +21,8 @@ describe('dispatch without workers: direct calls race each other', () => {
   const offerRows = (orderId: OrderId) => t.state.store.conn.select().from(offers).where(eq(offers.orderId, orderId));
   const riderRow = async (rider: Credential<'rider'>) =>
     (await t.state.store.conn.select().from(riders).where(eq(riders.userId, rider.id)))[0];
-  const orderRow = async (orderId: OrderId) => (await t.state.store.conn.select().from(orders).where(eq(orders.id, orderId)))[0];
+  const orderRow = async (orderId: OrderId) =>
+    (await t.state.store.conn.select().from(orders).where(eq(orders.id, orderId)))[0];
   // the rider's counters must equal what the rows say: orders in hand and offers still open
   const expectSlotsMatchRows = async (rider: Credential<'rider'>) => {
     const orm = t.state.store.conn;
@@ -44,7 +54,12 @@ describe('dispatch without workers: direct calls race each other', () => {
     const [{ reserved }] = await t.state.store.conn
       .select({ reserved: sql<number>`sum(${riders.reservedCount})`.mapWith(Number) })
       .from(riders)
-      .where(inArray(riders.userId, a.riders.map((rider) => rider.id)));
+      .where(
+        inArray(
+          riders.userId,
+          a.riders.map((rider) => rider.id),
+        ),
+      );
     expect(reserved).toBe(1);
   });
 
@@ -57,7 +72,12 @@ describe('dispatch without workers: direct calls race each other', () => {
 
     const replies = await Promise.all(Array.from({ length: 10 }, () => t.accept(rider, offer.offer_id)));
     expect(replies.map((reply) => reply.status)).toEqual(Array(10).fill(200));
-    expect(replies[0].body).toMatchObject({ offer_id: offer.offer_id, order_id: order.id, status: 'ACCEPTED', order: { status: 'READY', rider_id: rider.id } });
+    expect(replies[0].body).toMatchObject({
+      offer_id: offer.offer_id,
+      order_id: order.id,
+      status: 'ACCEPTED',
+      order: { status: 'READY', rider_id: rider.id },
+    });
     expect(await riderRow(rider)).toMatchObject({ activeCount: 1, reservedCount: 0 });
   });
 
@@ -90,12 +110,18 @@ describe('dispatch without workers: direct calls race each other', () => {
 
       const [reply] = await Promise.all([
         t.accept(rider, offer.offer_id),
-        sweep ? expireOffersForRider(t.state, rider.id) : expireOffer(t.state, { id: offer.offer_id, orderId: order.id }),
+        sweep
+          ? expireOffersForRider(t.state, rider.id)
+          : expireOffer(t.state, { id: offer.offer_id, orderId: order.id }),
       ]);
 
       const rows = await offerRows(order.id);
       const accepted = rows[0].status === 'ACCEPTED';
-      expect({ reply: reply.status, offers: rows.map((row) => row.status), rider: (await orderRow(order.id)).riderId }).toEqual(
+      expect({
+        reply: reply.status,
+        offers: rows.map((row) => row.status),
+        rider: (await orderRow(order.id)).riderId,
+      }).toEqual(
         accepted
           ? { reply: 200, offers: ['ACCEPTED'], rider: rider.id }
           : { reply: 409, offers: ['EXPIRED'], rider: null },
@@ -198,7 +224,12 @@ describe('dispatch without workers: direct calls race each other', () => {
     expect(accepted.body.order.batch_id).toBe(batchIds[0].batchId);
 
     const route = await t.call('GET', `/api/riders/${busy.id}/route`, { token: busy.token });
-    expect(route.body.stops.map((stop: { type: string }) => stop.type)).toEqual(['pickup', 'pickup', 'dropoff', 'dropoff']);
+    expect(route.body.stops.map((stop: { type: string }) => stop.type)).toEqual([
+      'pickup',
+      'pickup',
+      'dropoff',
+      'dropoff',
+    ]);
   });
 });
 
@@ -239,7 +270,9 @@ describe('dispatch with workers', () => {
     const centre = area(7);
     const a = await t.actors({ riders: 10, restaurants: 3, customers: 30 }, { near: centre });
     const placed = await Promise.all(
-      a.customers.map((customer, index) => t.paidOrder(customer, a.restaurants[index % 3], { dropoff: offset(centre, 500 + index * 40, index * 30) })),
+      a.customers.map((customer, index) =>
+        t.paidOrder(customer, a.restaurants[index % 3], { dropoff: offset(centre, 500 + index * 40, index * 30) }),
+      ),
     );
     await keepOnline(a.riders, (index) => offset(centre, index * 100, -index * 100));
     await Promise.all(placed.map((order, index) => t.setStatus(a.restaurants[index % 3], order.id, 'READY')));
@@ -248,19 +281,28 @@ describe('dispatch with workers', () => {
     const orm = t.state.store.conn;
 
     const assignedCount = async () =>
-      (await orm.select({ n: count() }).from(orders).where(and(inArray(orders.id, orderIds), isNotNull(orders.riderId))))[0].n;
+      (
+        await orm
+          .select({ n: count() })
+          .from(orders)
+          .where(and(inArray(orders.id, orderIds), isNotNull(orders.riderId)))
+      )[0].n;
 
     let overCommitted = 0;
-    await waitFor(async () => {
-      await Promise.all(
-        a.riders.map(async (rider) => {
-          for (const offer of await t.offers(rider)) await t.accept(rider, offer.offer_id);
-        }),
-      );
-      const rows = await orm.select().from(riders).where(inArray(riders.userId, riderIds));
-      overCommitted += rows.filter((row) => row.activeCount + row.reservedCount > row.capacity).length;
-      return (await assignedCount()) === 20;
-    }, 15_000, 50);
+    await waitFor(
+      async () => {
+        await Promise.all(
+          a.riders.map(async (rider) => {
+            for (const offer of await t.offers(rider)) await t.accept(rider, offer.offer_id);
+          }),
+        );
+        const rows = await orm.select().from(riders).where(inArray(riders.userId, riderIds));
+        overCommitted += rows.filter((row) => row.activeCount + row.reservedCount > row.capacity).length;
+        return (await assignedCount()) === 20;
+      },
+      15_000,
+      50,
+    );
     await sleep(600);
 
     expect(overCommitted).toBe(0);

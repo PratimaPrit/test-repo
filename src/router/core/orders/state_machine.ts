@@ -44,6 +44,10 @@ export function performers(from: OrderStatus, to: EnteredOrderStatus): readonly 
     case 'DELIVERED':
       return ['rider', 'admin'];
     case 'CANCELLED':
-      return from === 'PICKED_UP' ? ['admin'] : from === 'READY' ? ['restaurant', 'admin'] : ['customer', 'restaurant', 'admin'];
+      return from === 'PICKED_UP'
+        ? ['admin']
+        : from === 'READY'
+          ? ['restaurant', 'admin']
+          : ['customer', 'restaurant', 'admin'];
   }
 }

@@ -25,7 +25,9 @@ export const server =
         config: { rateLimit: { max: 30 } },
         schema: {
           tags: ['eval'],
-          operationId: 'EvalActorsCreate' satisfies Flow, security: [], summary: 'Test hook: create actors and return their tokens',
+          operationId: 'EvalActorsCreate' satisfies Flow,
+          security: [],
+          summary: 'Test hook: create actors and return their tokens',
           body: EvalActorsRequest,
           response: withErrors({ 200: EvalActorsResponse }, ['VALIDATION_ERROR', 'UNAUTHENTICATED', 'RATE_LIMITED']),
         },

@@ -25,7 +25,11 @@ describe('eval hook', () => {
     expect((await t.ping(rider, NEAR)).status).toBe(200);
 
     const none = { riders: 0, restaurants: 0, customers: 0, near: NEAR, rider_capacity: 2 };
-    expect((await t.call('POST', '/api/eval/actors', { body: none })).body).toEqual({ riders: [], restaurants: [], customers: [] });
+    expect((await t.call('POST', '/api/eval/actors', { body: none })).body).toEqual({
+      riders: [],
+      restaurants: [],
+      customers: [],
+    });
     // every field of the documented body is required: nothing is filled in on the caller's behalf
     for (const field of Object.keys(none)) {
       const partial = await t.call('POST', '/api/eval/actors', { body: { ...none, riders: 1, [field]: undefined } });
@@ -39,7 +43,14 @@ describe('eval hook', () => {
     const order = await t.placeOrder({ ...customer, near: NEAR }, { ...restaurant, near: NEAR });
     const paid = await t.call('POST', `/api/payments/mock/${order.id}/pay`, { token: customer.token });
     const missing = await t.call('GET', '/api/orders/nothing-here', { token: customer.token });
-    const issued = { rider: rider.id, restaurant: restaurant.id, customer: customer.id, order: order.id, evt: paid.body.event_id, req: missing.body.error.request_id };
+    const issued = {
+      rider: rider.id,
+      restaurant: restaurant.id,
+      customer: customer.id,
+      order: order.id,
+      evt: paid.body.event_id,
+      req: missing.body.error.request_id,
+    };
     for (const [kind, id] of Object.entries(issued)) expect(id).toMatch(new RegExp(`^${kind}_[0-9A-Za-z]{20}$`));
     await t.close();
   });
@@ -64,7 +75,9 @@ describe('eval hook', () => {
   it('does not exist when the flag is off', async () => {
     t = await startTestApp({ EVAL_HOOKS_ENABLED: false, MOCK_PAYMENTS_ENABLED: false }, { workers: false });
     const actors = await t.call('POST', '/api/eval/actors', { body: { riders: 1 } });
-    const pay = await t.call('POST', '/api/payments/mock/7b0a4f0e-8f5a-4a57-9d54-0c9a5b1f2a11/pay', { token: t.token('customer') });
+    const pay = await t.call('POST', '/api/payments/mock/7b0a4f0e-8f5a-4a57-9d54-0c9a5b1f2a11/pay', {
+      token: t.token('customer'),
+    });
     expect([actors.status, pay.status]).toEqual([404, 404]);
   });
 });

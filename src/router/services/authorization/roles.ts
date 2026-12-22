@@ -4,7 +4,15 @@ import type { Permission } from './permissions.js';
 // The whole access matrix. A permission here opens the route; which objects the caller may touch
 // (their own order, their own rider record) is decided in core against the object itself.
 export const ROLE_PERMISSIONS = {
-  customer: ['AccountRead', 'OrderRead', 'OrderWrite', 'OrderStatusWrite', 'PaymentWrite', 'DispatchRead', 'SupportWrite'],
+  customer: [
+    'AccountRead',
+    'OrderRead',
+    'OrderWrite',
+    'OrderStatusWrite',
+    'PaymentWrite',
+    'DispatchRead',
+    'SupportWrite',
+  ],
   restaurant: ['AccountRead', 'OrderRead', 'OrderStatusWrite', 'DispatchRead'],
   rider: ['AccountRead', 'OrderRead', 'OrderStatusWrite', 'RiderRead', 'RiderWrite', 'DispatchRead'],
   admin: [

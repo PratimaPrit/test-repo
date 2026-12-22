@@ -11,4 +11,10 @@ export function insertRiders(conn: Connection, riders: readonly RiderNew[]): Pro
 }
 
 // slot accounting returns no model, so the queries are the interface
-export { confirmSlot, countRidersWithFreeSlot, finishActive, releaseSlot, reserveSlot } from '../drizzle_models/query/riders.js';
+export {
+  confirmSlot,
+  countRidersWithFreeSlot,
+  finishActive,
+  releaseSlot,
+  reserveSlot,
+} from '../drizzle_models/query/riders.js';

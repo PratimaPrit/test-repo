@@ -41,10 +41,19 @@ const SettingsSchema = Type.Object({
 
 type Parsed = Static<typeof SettingsSchema>;
 // The settings that are credentials, or carry one (the two URLs hold passwords).
-type SecretKey = 'DATABASE_URL' | 'REDIS_URL' | 'JWT_SECRET' | 'WEBHOOK_SECRET' | 'EVAL_HOOK_TOKEN' | 'ANTHROPIC_API_KEY' | 'ADMIN_PASSWORD';
+type SecretKey =
+  | 'DATABASE_URL'
+  | 'REDIS_URL'
+  | 'JWT_SECRET'
+  | 'WEBHOOK_SECRET'
+  | 'EVAL_HOOK_TOKEN'
+  | 'ANTHROPIC_API_KEY'
+  | 'ADMIN_PASSWORD';
 
 // Secret settings are held as Secret<string>, so printing or serializing the settings can never reveal them.
-export type Settings = Readonly<{ [K in keyof Parsed]: K extends SecretKey ? Secret<NonNullable<Parsed[K]>> : Parsed[K] }>;
+export type Settings = Readonly<{
+  [K in keyof Parsed]: K extends SecretKey ? Secret<NonNullable<Parsed[K]>> : Parsed[K];
+}>;
 export type SettingsInput = Record<string, string | number | boolean | undefined>;
 
 function seal(value: string): Secret<string>;

@@ -2,7 +2,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { eq, sql } from 'drizzle-orm';
 import type { OrderId } from '../src/common_utils/id_type.js';
 import { orders } from '../src/drizzle_models/schema/index.js';
-import { NEAR, offset, openStream, startTestApp, waitFor, type Actors, type SseStream, type TestApp } from './helpers.js';
+import {
+  NEAR,
+  offset,
+  openStream,
+  startTestApp,
+  waitFor,
+  type Actors,
+  type SseStream,
+  type TestApp,
+} from './helpers.js';
 
 describe('live tracking over SSE', () => {
   let t: TestApp;
@@ -16,7 +25,8 @@ describe('live tracking over SSE', () => {
   });
   afterAll(() => t.close());
 
-  const frameCount = (stream: SseStream, event: string) => stream.frames.filter((frame) => frame.event === event).length;
+  const frameCount = (stream: SseStream, event: string) =>
+    stream.frames.filter((frame) => frame.event === event).length;
   const until = (stream: SseStream, event: string, n = 1) => waitFor(async () => frameCount(stream, event) >= n);
   // by value, not by count: the ACCEPTED event from the payment may still be in the relay when the stream opens
   const untilStatus = (stream: SseStream, status: string) =>
@@ -31,7 +41,13 @@ describe('live tracking over SSE', () => {
 
     await waitFor(async () => stream.frames.length >= 1);
     expect(stream.frames[0].event).toBe('snapshot');
-    expect(stream.frames[0].data).toMatchObject({ type: 'snapshot', order_id: order.id, status: 'ACCEPTED', rider_id: null, rider_location: null });
+    expect(stream.frames[0].data).toMatchObject({
+      type: 'snapshot',
+      order_id: order.id,
+      status: 'ACCEPTED',
+      rider_id: null,
+      rider_location: null,
+    });
     expect(Object.keys(stream.frames[0].data).sort()).toEqual(
       ['eta_at', 'eta_minutes', 'eta_seconds', 'order_id', 'rider_id', 'rider_location', 'status', 'ts', 'type'].sort(),
     );
@@ -42,7 +58,10 @@ describe('live tracking over SSE', () => {
     await t.ping(rider, order.pickup);
     await t.takeOffer(rider, order.id);
     await until(stream, 'assignment');
-    expect(stream.frames.find((frame) => frame.event === 'assignment')?.data).toMatchObject({ status: 'READY', rider_id: rider.id });
+    expect(stream.frames.find((frame) => frame.event === 'assignment')?.data).toMatchObject({
+      status: 'READY',
+      rider_id: rider.id,
+    });
 
     await t.setStatus(rider, order.id, 'PICKED_UP');
     await untilStatus(stream, 'PICKED_UP');
@@ -59,11 +78,18 @@ describe('live tracking over SSE', () => {
     expect(moving).toHaveLength(3);
     expect(etas[0]).toBeGreaterThan(etas[1]);
     expect(etas[1]).toBeGreaterThan(etas[2]);
-    expect(moving[2].data).toMatchObject({ status: 'PICKED_UP', rider_id: rider.id, rider_location: { lat: expect.any(Number), lng: expect.any(Number) } });
+    expect(moving[2].data).toMatchObject({
+      status: 'PICKED_UP',
+      rider_id: rider.id,
+      rider_location: { lat: expect.any(Number), lng: expect.any(Number) },
+    });
 
     await t.setStatus(rider, order.id, 'DELIVERED');
     await stream.ended;
-    expect(stream.frames.at(-1)).toMatchObject({ event: 'status', data: { status: 'DELIVERED', eta_seconds: 0, eta_minutes: 0 } });
+    expect(stream.frames.at(-1)).toMatchObject({
+      event: 'status',
+      data: { status: 'DELIVERED', eta_seconds: 0, eta_minutes: 0 },
+    });
     // no frame is a named event, so a plain EventSource `onmessage` handler receives all of them
     expect(stream.frames.filter((frame) => frame.named)).toEqual([]);
   });
@@ -80,9 +106,15 @@ describe('live tracking over SSE', () => {
     const atPickup = stream.frames.at(-1)!.data.eta_seconds as number;
 
     // the pickup is committed, but written past the outbox so this process is never notified of it
-    await t.state.store.conn.update(orders).set({ status: 'PICKED_UP', pickedUpAt: new Date() }).where(eq(orders.id, order.id));
+    await t.state.store.conn
+      .update(orders)
+      .set({ status: 'PICKED_UP', pickedUpAt: new Date() })
+      .where(eq(orders.id, order.id));
     const seen = frameCount(stream, 'location');
-    await t.ping(rider, { lat: (order.pickup.lat + order.dropoff.lat) / 2, lng: (order.pickup.lng + order.dropoff.lng) / 2 });
+    await t.ping(rider, {
+      lat: (order.pickup.lat + order.dropoff.lat) / 2,
+      lng: (order.pickup.lng + order.dropoff.lng) / 2,
+    });
     await until(stream, 'location', seen + 1);
 
     // without the re-read this frame would say READY and an ETA of "back to the restaurant, then deliver"
@@ -134,10 +166,14 @@ describe('a tracking stream after the assigned rider goes silent', () => {
     const stream = await openStream(`${base}/api/orders/${order.id}/track`, customer.token);
     await waitFor(async () => stream.frames.length >= 1);
     await t.ping(rider, offset(order.pickup, 1500));
-    await waitFor(async () => stream.frames.some((frame) => frame.event === 'location' && frame.data.rider_location !== null));
+    await waitFor(async () =>
+      stream.frames.some((frame) => frame.event === 'location' && frame.data.rider_location !== null),
+    );
 
     // no more pings: once the rider is offline the refresh frames must say what a new request would say
-    const silent = await waitFor(async () => stream.frames.findLast((frame) => frame.event === 'eta' && frame.data.rider_location === null));
+    const silent = await waitFor(async () =>
+      stream.frames.findLast((frame) => frame.event === 'eta' && frame.data.rider_location === null),
+    );
     const fresh = await t.call('GET', `/api/orders/${order.id}`, { token: customer.token });
     const profile = await t.call('GET', `/api/riders/${rider.id}`, { token: rider.token });
     expect(profile.body).toMatchObject({ online: false, location: null });
@@ -161,7 +197,10 @@ describe('a tracking stream whose notifications were lost', () => {
 
   // written straight to the table: the change happens, and nothing is published about it
   const moveSilently = (orderId: OrderId, status: 'READY' | 'CANCELLED') =>
-    t.state.store.conn.update(orders).set({ status, updatedAt: sql`now()` }).where(eq(orders.id, orderId));
+    t.state.store.conn
+      .update(orders)
+      .set({ status, updatedAt: sql`now()` })
+      .where(eq(orders.id, orderId));
   const sawStatus = (stream: SseStream, status: string) =>
     waitFor(async () => stream.frames.some((frame) => frame.event === 'status' && frame.data.status === status));
 
@@ -204,14 +243,17 @@ describe('a tracking stream while nothing else is happening', () => {
     const [snapshot, ...rest] = stream.frames;
     const refreshed = rest.filter((frame) => frame.event === 'eta');
     expect(refreshed.every((frame) => frame.data.status === 'ACCEPTED' && frame.data.order_id === order.id)).toBe(true);
-    expect(refreshed.every((frame) => (frame.data.eta_seconds as number) <= (snapshot.data.eta_seconds as number))).toBe(true);
+    expect(
+      refreshed.every((frame) => (frame.data.eta_seconds as number) <= (snapshot.data.eta_seconds as number)),
+    ).toBe(true);
     stream.close();
     await t.setStatus(a.customers[0], order.id, 'CANCELLED');
   });
 
   it("ends a rider's stream once their offer has gone, before anything about the next rider is sent", async () => {
     const order = await t.paidReadyOrder(a.customers[0], a.restaurants[0]);
-    const offered = async (rider: (typeof a.riders)[number]) => (await t.offers(rider)).some((offer) => offer.order_id === order.id);
+    const offered = async (rider: (typeof a.riders)[number]) =>
+      (await t.offers(rider)).some((offer) => offer.order_id === order.id);
     const first = await waitFor(async () => {
       const holds = await Promise.all(a.riders.map(offered));
       return a.riders.find((_, index) => holds[index]);
@@ -228,7 +270,9 @@ describe('a tracking stream while nothing else is happening', () => {
     await t.setStatus(second, order.id, 'PICKED_UP');
 
     expect(stream.frames[0].event).toBe('snapshot');
-    expect(stream.frames.filter((frame) => frame.data.rider_id !== null || frame.data.rider_location !== null)).toEqual([]);
+    expect(stream.frames.filter((frame) => frame.data.rider_id !== null || frame.data.rider_location !== null)).toEqual(
+      [],
+    );
     expect((await openStream(url, first.token)).status).toBe(404);
 
     const assigned = await openStream(url, second.token);

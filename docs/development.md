@@ -29,6 +29,8 @@ Scripts (`package.json`):
 | `npm run build` | `tsc -p tsconfig.json` (emits `dist/`) |
 | `npm start` | `node dist/server.js` (reads the process environment only) |
 | `npm run typecheck` | `tsc --noEmit -p tsconfig.check.json` |
+| `npm run format` | `prettier --write .` (rules in `.prettierrc.json`) |
+| `npm run format:check` | `prettier --check .`; CI fails on unformatted code |
 | `npm test` | `vitest run` |
 | `npm run simulate` | `tsx --env-file-if-exists=.env scripts/simulate.ts` |
 | `npm run infra` | `docker compose up -d postgres redis` |

@@ -24,7 +24,8 @@ export const server =
       if (mine >= state.conf.TRACK_STREAMS_PER_USER) {
         throw new ApiErrorResponse('TOO_MANY_STREAMS', 'Too many open tracking streams for this user', []);
       }
-      if (state.hub.streams >= MAX_STREAMS) throw new ApiErrorResponse('SERVICE_UNAVAILABLE', 'Tracking is at capacity, retry shortly', []);
+      if (state.hub.streams >= MAX_STREAMS)
+        throw new ApiErrorResponse('SERVICE_UNAVAILABLE', 'Tracking is at capacity, retry shortly', []);
       streamsByUser.set(userId, mine + 1);
       return () => {
         const left = (streamsByUser.get(userId) ?? 1) - 1;
@@ -39,7 +40,8 @@ export const server =
         preParsing: orderRead.guard(state),
         schema: {
           tags: ['tracking'],
-          operationId: 'OrdersTrack' satisfies Flow, summary: 'Live order tracking over Server-Sent Events',
+          operationId: 'OrdersTrack' satisfies Flow,
+          summary: 'Live order tracking over Server-Sent Events',
           description:
             'Responds with `text/event-stream`. Each frame is `id: <n>` and `data: <JSON>`, with no `event:` line, so a ' +
             'standard EventSource receives every frame in `onmessage`. The kind of frame is `type` inside the JSON: ' +

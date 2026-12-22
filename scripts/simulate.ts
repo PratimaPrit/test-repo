@@ -179,13 +179,25 @@ function parseJson(text: string): unknown {
   }
 }
 
-async function attempt(init: RequestInit, path: string, tolerate: readonly number[] | undefined): Promise<Res & { retryAfterS: number }> {
+async function attempt(
+  init: RequestInit,
+  path: string,
+  tolerate: readonly number[] | undefined,
+): Promise<Res & { retryAfterS: number }> {
   try {
-    const res = await fetch(base + path, { ...init, signal: AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), shutdown.signal]) });
+    const res = await fetch(base + path, {
+      ...init,
+      signal: AbortSignal.any([AbortSignal.timeout(REQUEST_TIMEOUT_MS), shutdown.signal]),
+    });
     const body = parseJson(await res.text());
     const after = Number(res.headers.get('retry-after'));
     if (!res.ok && !(tolerate !== undefined && tolerate.includes(res.status))) countError(String(res.status));
-    return { status: res.status, ok: res.ok, body, retryAfterS: Number.isFinite(after) && after > 0 ? Math.min(after, 60) : 1 };
+    return {
+      status: res.status,
+      ok: res.ok,
+      body,
+      retryAfterS: Number.isFinite(after) && after > 0 ? Math.min(after, 60) : 1,
+    };
   } catch {
     if (!stopped) countError('network');
     return { status: 0, ok: false, body: null, retryAfterS: 0 };
@@ -201,7 +213,11 @@ async function call(method: 'GET' | 'POST', path: string, opts: CallOpts): Promi
   const tolerate = opts.tolerate;
 
   let res = await attempt(init, path, tolerate);
-  for (let retries = 0; res.status === 429 && opts.retry429 === true && retries < MAX_429_RETRIES && !stopped; retries++) {
+  for (
+    let retries = 0;
+    res.status === 429 && opts.retry429 === true && retries < MAX_429_RETRIES && !stopped;
+    retries++
+  ) {
     await sleep(res.retryAfterS * 1000);
     if (!stopped) res = await attempt(init, path, tolerate);
   }
@@ -226,7 +242,9 @@ function checkDone(): void {
 
 function signWebhook(rawBody: string): string {
   const t = Math.floor(Date.now() / 1000);
-  return `t=${t},v1=${createHmac('sha256', secret as string).update(`${t}.${rawBody}`).digest('hex')}`;
+  return `t=${t},v1=${createHmac('sha256', secret as string)
+    .update(`${t}.${rawBody}`)
+    .digest('hex')}`;
 }
 
 async function orderFlow(actors: ActorsResponse): Promise<void> {
@@ -262,7 +280,11 @@ async function payAndPrepare(restaurant: ActorsResponse['restaurants'][number], 
     await sleep(1000 + Math.random() * 4000);
     const res = stopped
       ? undefined
-      : await call('POST', `/api/orders/${order.id}/status`, { token: restaurant.token, body: { status: 'READY' }, retry429: true });
+      : await call('POST', `/api/orders/${order.id}/status`, {
+          token: restaurant.token,
+          body: { status: 'READY' },
+          retry429: true,
+        });
     if (res?.ok) {
       rec.readyAt ??= Date.now();
       ready++;
@@ -350,10 +372,12 @@ async function moveAndServe(rider: Rider): Promise<void> {
   rider.pos = target ? moveToward(rider.pos, target, STEP_M) : randomPointNear(rider.pos, STEP_M);
   await ping(rider);
   for (const job of [...rider.jobs.values()]) {
-    if (!stopped && !job.pickedUp && haversine(rider.pos, job.pickup) <= ARRIVE_M) await postRiderStatus(rider, job, 'PICKED_UP');
+    if (!stopped && !job.pickedUp && haversine(rider.pos, job.pickup) <= ARRIVE_M)
+      await postRiderStatus(rider, job, 'PICKED_UP');
   }
   for (const job of [...rider.jobs.values()]) {
-    if (!stopped && job.pickedUp && haversine(rider.pos, job.dropoff) <= ARRIVE_M) await postRiderStatus(rider, job, 'DELIVERED');
+    if (!stopped && job.pickedUp && haversine(rider.pos, job.dropoff) <= ARRIVE_M)
+      await postRiderStatus(rider, job, 'DELIVERED');
   }
 }
 
@@ -383,7 +407,11 @@ async function main(): Promise<number> {
   });
   if (!res.ok) {
     const hint =
-      res.status === 404 ? ' (is EVAL_HOOKS_ENABLED=true on the server?)' : res.status === 0 ? ' (server unreachable)' : '';
+      res.status === 404
+        ? ' (is EVAL_HOOKS_ENABLED=true on the server?)'
+        : res.status === 0
+          ? ' (server unreachable)'
+          : '';
     fail(`POST ${base}/api/eval/actors failed with status ${res.status}${hint}`);
   }
   const actors = res.body as ActorsResponse;
@@ -429,10 +457,13 @@ async function main(): Promise<number> {
   })();
 
   let timedOut = false;
-  const deadline = setTimeout(() => {
-    timedOut = true;
-    finish();
-  }, (durationS + 90) * 1000);
+  const deadline = setTimeout(
+    () => {
+      timedOut = true;
+      finish();
+    },
+    (durationS + 90) * 1000,
+  );
   await finished;
 
   stopped = true;
@@ -453,12 +484,16 @@ async function main(): Promise<number> {
   // so a dispatcher that assigns only the easy orders cannot report a good percentile.
   const readyOrders = [...orders.values()].filter((rec) => rec.readyAt !== undefined);
   const neverAssigned = readyOrders.filter((rec) => rec.assignedAt === undefined).length;
-  const sorted = readyOrders.map((rec) => Math.max(0, (rec.assignedAt ?? endedAt) - (rec.readyAt as number))).sort((a, b) => a - b);
+  const sorted = readyOrders
+    .map((rec) => Math.max(0, (rec.assignedAt ?? endedAt) - (rec.readyAt as number)))
+    .sort((a, b) => a - b);
   const ms = (v: number | null): string => (v === null ? 'n/a' : `${Math.round(v)} ms`);
   const errorLines = [...httpErrors.entries()].sort(([a], [b]) => a.localeCompare(b));
 
   console.log('\n=== Tomato Live simulation report ===');
-  console.log(`actors            riders=${riders.length} restaurants=${actors.restaurants.length} customers=${actors.customers.length}`);
+  console.log(
+    `actors            riders=${riders.length} restaurants=${actors.restaurants.length} customers=${actors.customers.length}`,
+  );
   console.log(`orders requested  ${nOrders}`);
   console.log(`orders created    ${orders.size}`);
   console.log(`orders paid       ${paid}`);
@@ -470,7 +505,9 @@ async function main(): Promise<number> {
       `over ${sorted.length} ready orders` +
       (neverAssigned > 0 ? ` (${neverAssigned} never assigned, counted at their wait so far)` : ''),
   );
-  console.log(`http errors       ${errorLines.length === 0 ? 'none' : errorLines.map(([k, v]) => `${k}=${v}`).join(' ')}`);
+  console.log(
+    `http errors       ${errorLines.length === 0 ? 'none' : errorLines.map(([k, v]) => `${k}=${v}`).join(' ')}`,
+  );
   console.log(`wall time         ${((Date.now() - t0) / 1000).toFixed(1)} s`);
 
   // The run passes only if the whole pipeline worked: every order was created, paid, made ready and given a rider,
@@ -487,7 +524,8 @@ async function main(): Promise<number> {
     [`riders over capacity: ${overCapacityRiders.size}`, overCapacityRiders.size === 0],
   ];
   for (const [label, ok] of gates) console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}`);
-  if (timedOut) console.log(`cutoff of ${durationS + 90} s reached with ${assigned - delivered} orders still with a rider`);
+  if (timedOut)
+    console.log(`cutoff of ${durationS + 90} s reached with ${assigned - delivered} orders still with a rider`);
   const passed = gates.every(([, ok]) => ok);
   console.log(passed ? 'OK' : 'FAILED');
   return passed ? 0 : 1;

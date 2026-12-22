@@ -29,10 +29,17 @@ export interface CreatedActors {
 }
 
 function spawn<R extends EvalRole>(role: R, count: number, near: Point): Spawned<R>[] {
-  return Array.from({ length: count }, () => ({ id: generateId(role), role, point: randomPointNear(near, SPREAD_M[role]) }));
+  return Array.from({ length: count }, () => ({
+    id: generateId(role),
+    role,
+    point: randomPointNear(near, SPREAD_M[role]),
+  }));
 }
 
-export async function createActors(state: Pick<AppState, 'store' | 'locations'>, counts: ActorCounts): Promise<CreatedActors> {
+export async function createActors(
+  state: Pick<AppState, 'store' | 'locations'>,
+  counts: ActorCounts,
+): Promise<CreatedActors> {
   const created: CreatedActors = {
     riders: spawn('rider', counts.riders, counts.near),
     restaurants: spawn('restaurant', counts.restaurants, counts.near),
@@ -53,7 +60,10 @@ export async function createActors(state: Pick<AppState, 'store' | 'locations'>,
         isEval: true,
       })),
     );
-    await insertRiders(tx, created.riders.map((rider) => ({ id: rider.id, capacity: counts.riderCapacity })));
+    await insertRiders(
+      tx,
+      created.riders.map((rider) => ({ id: rider.id, capacity: counts.riderCapacity })),
+    );
   });
 
   // riders start online at their spawn point, so dispatch can reach them before their first ping

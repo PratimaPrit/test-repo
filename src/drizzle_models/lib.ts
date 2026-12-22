@@ -9,4 +9,5 @@ export type Connection = PgDatabase<NodePgQueryResultHKT>;
 
 // The database clock is the only time authority: offer expiry compares against it, so nothing is stamped from Node.
 export const now = sql<Date>`now()`;
-export const nowPlusSeconds = (seconds: number) => sql<Date>`now() + make_interval(secs => ${seconds}::double precision)`;
+export const nowPlusSeconds = (seconds: number) =>
+  sql<Date>`now() + make_interval(secs => ${seconds}::double precision)`;

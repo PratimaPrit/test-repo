@@ -3,7 +3,13 @@ import { SYSTEM, type UserActor } from '../../domain_models/actor.js';
 import { ApiErrorResponse } from '../../domain_models/errors/api_error_response.js';
 import { insertOrderEvent } from '../../storage_impl/order_events.js';
 import type { Transaction } from '../../storage_impl/database/store.js';
-import { findOrder, lockOrder, markOrderPaid, markOrderPaymentFailed, markOrderRefundDue } from '../../storage_impl/orders.js';
+import {
+  findOrder,
+  lockOrder,
+  markOrderPaid,
+  markOrderPaymentFailed,
+  markOrderRefundDue,
+} from '../../storage_impl/orders.js';
 import { recordPaymentEvent } from '../../storage_impl/payment_events.js';
 import type { AppState } from '../routes/app.js';
 import { applyTransition } from './orders.js';
@@ -11,7 +17,10 @@ import { generateId, type OrderId } from '../../common_utils/id_type.js';
 
 export type WebhookOutcome = 'processed' | 'duplicate';
 
-export async function handleEvent(state: Pick<AppState, 'store' | 'conf'>, event: IncomingWebhookEvent): Promise<WebhookOutcome> {
+export async function handleEvent(
+  state: Pick<AppState, 'store' | 'conf'>,
+  event: IncomingWebhookEvent,
+): Promise<WebhookOutcome> {
   const orderId = event.data.order_id;
   const outcome = await state.store.transaction(async (tx): Promise<WebhookOutcome> => {
     const fresh = await recordPaymentEvent(tx, {
@@ -42,7 +51,12 @@ async function recordSuccess(tx: Transaction, event: IncomingWebhookEvent): Prom
   if (order.status === 'CANCELLED') {
     // the order stays cancelled and is never marked paid: the money is owed back
     await markOrderRefundDue(tx, orderId);
-    await insertOrderEvent(tx, { orderId, type: 'payment', actor: SYSTEM, meta: { ...meta, outcome: 'payment_after_cancel' } });
+    await insertOrderEvent(tx, {
+      orderId,
+      type: 'payment',
+      actor: SYSTEM,
+      meta: { ...meta, outcome: 'payment_after_cancel' },
+    });
   } else {
     // The provider's "succeeded" is the whole condition for accepting. The amount is kept for audit and not
     // compared with the total: its unit is not specified.
@@ -52,7 +66,11 @@ async function recordSuccess(tx: Transaction, event: IncomingWebhookEvent): Prom
   }
 }
 
-export async function mockSuccessEvent(state: Pick<AppState, 'store'>, orderId: OrderId, actor: UserActor): Promise<IncomingWebhookEvent> {
+export async function mockSuccessEvent(
+  state: Pick<AppState, 'store'>,
+  orderId: OrderId,
+  actor: UserActor,
+): Promise<IncomingWebhookEvent> {
   const order = await findOrder(state.store.conn, orderId);
   if (!order || (actor.role !== 'admin' && order.customerId !== actor.id)) {
     throw new ApiErrorResponse('ORDER_NOT_FOUND', 'Order not found', []);

@@ -33,7 +33,9 @@ describe('payment webhook configured to refuse a repeated event', () => {
   });
 
   it('accepts only 200 or 409 for the setting', () => {
-    expect(() => loadSettings({ ...TEST_SETTINGS, WEBHOOK_DUPLICATE_STATUS: '500' })).toThrow(/WEBHOOK_DUPLICATE_STATUS/);
+    expect(() => loadSettings({ ...TEST_SETTINGS, WEBHOOK_DUPLICATE_STATUS: '500' })).toThrow(
+      /WEBHOOK_DUPLICATE_STATUS/,
+    );
   });
 });
 
@@ -112,7 +114,10 @@ describe('payment webhook', () => {
     const event = succeeded(randomUUID());
     const res = await t.webhook(event);
     expect([res.status, (res.body as ErrorReply).error.code]).toEqual([404, 'ORDER_NOT_FOUND']);
-    const [{ n }] = await t.state.store.conn.select({ n: count() }).from(paymentEvents).where(eq(paymentEvents.id, event.id));
+    const [{ n }] = await t.state.store.conn
+      .select({ n: count() })
+      .from(paymentEvents)
+      .where(eq(paymentEvents.id, event.id));
     expect(n).toBe(0);
   });
 
@@ -123,7 +128,11 @@ describe('payment webhook', () => {
 
     const res = await t.webhook(event);
     expect([res.status, res.body]).toEqual([200, { received: true }]);
-    expect(await statusOf(order.id)).toMatchObject({ status: 'CANCELLED', payment_status: 'refund_due', accepted_at: null });
+    expect(await statusOf(order.id)).toMatchObject({
+      status: 'CANCELLED',
+      payment_status: 'refund_due',
+      accepted_at: null,
+    });
 
     const recorded = await t.state.store.conn
       .select({ meta: orderEvents.meta })
@@ -133,7 +142,11 @@ describe('payment webhook', () => {
   });
 
   it('rejects a signed but malformed event', async () => {
-    const res = await t.webhook({ id: 'evt_bad', type: 'payment.succeeded', data: { order_id: 'not-a-uuid', amount: -1 } });
+    const res = await t.webhook({
+      id: 'evt_bad',
+      type: 'payment.succeeded',
+      data: { order_id: 'not-a-uuid', amount: -1 },
+    });
     expect([res.status, (res.body as ErrorReply).error.code]).toEqual([400, 'VALIDATION_ERROR']);
   });
 });

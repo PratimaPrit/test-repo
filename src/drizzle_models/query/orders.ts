@@ -27,7 +27,11 @@ export interface Box {
   maxLng: number;
 }
 
-export async function insertOrder(tx: Transaction, order: OrderNew, promisedInSeconds: number): Promise<Order | undefined> {
+export async function insertOrder(
+  tx: Transaction,
+  order: OrderNew,
+  promisedInSeconds: number,
+): Promise<Order | undefined> {
   const [row] = await tx
     .insert(orders)
     .values({ ...order, promisedAt: nowPlusSeconds(promisedInSeconds), createdAt: now, updatedAt: now })
@@ -46,7 +50,11 @@ export async function lockOrder(tx: Transaction, orderId: OrderId): Promise<Orde
   return row;
 }
 
-export async function findOrderByIdempotencyKey(conn: Connection, customerId: CustomerId, key: string): Promise<Order | undefined> {
+export async function findOrderByIdempotencyKey(
+  conn: Connection,
+  customerId: CustomerId,
+  key: string,
+): Promise<Order | undefined> {
   const [row] = await conn
     .select()
     .from(orders)
@@ -54,7 +62,12 @@ export async function findOrderByIdempotencyKey(conn: Connection, customerId: Cu
   return row;
 }
 
-export async function setOrderStatus(tx: Transaction, orderId: OrderId, status: EnteredOrderStatus, cancellation?: Cancellation): Promise<Order> {
+export async function setOrderStatus(
+  tx: Transaction,
+  orderId: OrderId,
+  status: EnteredOrderStatus,
+  cancellation?: Cancellation,
+): Promise<Order> {
   const [row] = await tx
     .update(orders)
     .set({
@@ -128,9 +141,14 @@ export function findActiveOrdersOfRiders(conn: Connection, riderIds: readonly Ri
     .orderBy(asc(orders.assignedAt));
 }
 
-export const findActiveOrdersOfRider = (conn: Connection, riderId: RiderId) => findActiveOrdersOfRiders(conn, [riderId]);
+export const findActiveOrdersOfRider = (conn: Connection, riderId: RiderId) =>
+  findActiveOrdersOfRiders(conn, [riderId]);
 
-export async function findOtherActiveOrderIds(conn: Connection, riderId: RiderId, exceptOrderId: OrderId): Promise<OrderId[]> {
+export async function findOtherActiveOrderIds(
+  conn: Connection,
+  riderId: RiderId,
+  exceptOrderId: OrderId,
+): Promise<OrderId[]> {
   const rows = await conn
     .select({ id: orders.id })
     .from(orders)
@@ -156,10 +174,7 @@ export async function findUndispatchedOrderIds(conn: Connection, limit: number):
 export async function countWaitingOrders(conn: Connection, box?: Box): Promise<number> {
   const inBox =
     box && and(between(orders.pickupLat, box.minLat, box.maxLat), between(orders.pickupLng, box.minLng, box.maxLng));
-  const [row] = await conn
-    .select({ n: count() })
-    .from(orders)
-    .where(and(orderWaiting, inBox));
+  const [row] = await conn.select({ n: count() }).from(orders).where(and(orderWaiting, inBox));
   return row.n;
 }
 
@@ -180,11 +195,21 @@ function createdBefore(conn: Connection, orderId: OrderId) {
 }
 
 // Newest first, one page at a time: `after` is the last order of the previous page.
-export function findOrdersCreatedSince(conn: Connection, sinceHours: number, limit: number, after?: OrderId): Promise<Order[]> {
+export function findOrdersCreatedSince(
+  conn: Connection,
+  sinceHours: number,
+  limit: number,
+  after?: OrderId,
+): Promise<Order[]> {
   return conn
     .select()
     .from(orders)
-    .where(and(gte(orders.createdAt, sql`now() - make_interval(hours => ${sinceHours}::int)`), after && createdBefore(conn, after)))
+    .where(
+      and(
+        gte(orders.createdAt, sql`now() - make_interval(hours => ${sinceHours}::int)`),
+        after && createdBefore(conn, after),
+      ),
+    )
     .orderBy(desc(orders.createdAt), desc(orders.id))
     .limit(limit);
 }

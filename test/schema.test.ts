@@ -30,7 +30,10 @@ describe('schema rules: defaults and enums live in the application, invariants i
       insert into orders (id, customer_id, restaurant_id, payment_status, items, total, pickup_lat, pickup_lng,
         dropoff_lat, dropoff_lng, idempotency_key, request_hash, dispatch_round, promised_at, created_at, updated_at)
       values (${randomUUID()}, ${customer}, ${restaurant}, 'pending', '[]', 0, 0, 0, 0, 0, 'k', 'h', 0, now(), now(), now())`);
-    const err = await insert.then(() => null, (e: unknown) => pgErrorOf(e));
+    const err = await insert.then(
+      () => null,
+      (e: unknown) => pgErrorOf(e),
+    );
     expect(err).toMatchObject({ code: '23502', column: 'status' });
   });
 
@@ -49,7 +52,9 @@ describe('schema rules: defaults and enums live in the application, invariants i
     const indexes = await rows<{ indexdef: string }>(sql`
       select indexdef from pg_indexes where schemaname = 'public' and indexdef like '% WHERE %'`);
     const known: readonly string[] = [...ORDER_STATUSES, ...OFFER_STATUSES];
-    const literals = indexes.flatMap((row) => [...row.indexdef.split(' WHERE ')[1].matchAll(/'([^']+)'/g)].map((m) => m[1]));
+    const literals = indexes.flatMap((row) =>
+      [...row.indexdef.split(' WHERE ')[1].matchAll(/'([^']+)'/g)].map((m) => m[1]),
+    );
     expect(indexes).toHaveLength(6);
     expect(literals.length).toBeGreaterThanOrEqual(6);
     expect(literals.filter((literal) => !known.includes(literal))).toEqual([]);
@@ -57,8 +62,13 @@ describe('schema rules: defaults and enums live in the application, invariants i
 
   it('enforces the capacity invariant below the application', async () => {
     const { riders } = await t.actors({ riders: 1 }, { capacity: 2 });
-    const overCommit = t.state.store.conn.execute(sql`update riders set active_count = 2, reserved_count = 1 where user_id = ${riders[0].id}`);
-    const err = await overCommit.then(() => null, (e: unknown) => pgErrorOf(e));
+    const overCommit = t.state.store.conn.execute(
+      sql`update riders set active_count = 2, reserved_count = 1 where user_id = ${riders[0].id}`,
+    );
+    const err = await overCommit.then(
+      () => null,
+      (e: unknown) => pgErrorOf(e),
+    );
     expect(err).toMatchObject({ code: '23514', constraint: 'riders_capacity_check' });
   });
 

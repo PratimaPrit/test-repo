@@ -13,8 +13,7 @@ type UserState = Pick<AppState, 'store'>;
 export async function signUp(state: UserState, request: SignUpRequest): Promise<User> {
   const passwordHash = await hashPassword(request.password);
   const { lat, lng } = request.role === 'rider' ? { lat: undefined, lng: undefined } : request;
-  const rider =
-    request.role === 'rider' ? { id: generateId('rider'), capacity: request.capacity } : undefined;
+  const rider = request.role === 'rider' ? { id: generateId('rider'), capacity: request.capacity } : undefined;
   return state.store.transaction(async (tx) => {
     const user = await insertUser(tx, {
       id: rider?.id ?? generateId(request.role),

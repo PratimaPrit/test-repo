@@ -19,13 +19,25 @@ export const server =
         config: { rateLimit: { max: 60 } },
         schema: {
           tags: ['support'],
-          operationId: 'SupportAsk' satisfies Flow, summary: 'Ask where an order is or why it is late',
+          operationId: 'SupportAsk' satisfies Flow,
+          summary: 'Ask where an order is or why it is late',
           security: BEARER,
           body: SupportAskRequest,
-          response: withErrors({ 200: SupportAskResponse }, [...AUTH_ERRORS, 'VALIDATION_ERROR', 'ORDER_NOT_FOUND', 'SERVICE_UNAVAILABLE']),
+          response: withErrors({ 200: SupportAskResponse }, [
+            ...AUTH_ERRORS,
+            'VALIDATION_ERROR',
+            'ORDER_NOT_FOUND',
+            'SERVICE_UNAVAILABLE',
+          ]),
         },
       },
       (request) =>
-        serverWrap('SupportAsk', state, request, (state, actor) => ask(state, actor, request.body.question, request.body.order_id), supportWrite),
+        serverWrap(
+          'SupportAsk',
+          state,
+          request,
+          (state, actor) => ask(state, actor, request.body.question, request.body.order_id),
+          supportWrite,
+        ),
     );
   };

@@ -51,7 +51,11 @@ describe('idempotent order creation', () => {
     const res = await t.call('POST', '/api/orders', {
       token: a.customers[0].token,
       headers: { 'idempotency-key': 'key-alias' },
-      body: { restaurantId: a.restaurants[0].id, items: [{ name: 'Vada', qty: 3, price: 12.5 }], delivery_location: NEAR },
+      body: {
+        restaurantId: a.restaurants[0].id,
+        items: [{ name: 'Vada', qty: 3, price: 12.5 }],
+        delivery_location: NEAR,
+      },
     });
     expect(res.status).toBe(201);
     expect(res.body).toMatchObject({ status: 'PLACED', total: 37.5, payment_status: 'pending', dropoff: NEAR });

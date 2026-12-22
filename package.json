@@ -15,7 +15,9 @@
     "test": "vitest run",
     "simulate": "tsx --env-file-if-exists=.env scripts/simulate.ts",
     "infra": "docker compose up -d postgres redis",
-    "db:generate": "drizzle-kit generate --name"
+    "db:generate": "drizzle-kit generate --name",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
@@ -40,6 +42,7 @@
     "@types/node": "^24.19.5",
     "@types/pg": "^8.23.1",
     "drizzle-kit": "^0.31.11",
+    "prettier": "3.10.3",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
     "vitest": "^5.1.2"
