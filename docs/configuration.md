@@ -18,7 +18,7 @@ The server has no built-in defaults: the environment supplies every value, so a 
 | `EVAL_HOOK_TOKEN` | empty | optional; if set, `/api/eval/*` requires header `X-Eval-Token` |
 | `MOCK_PAYMENTS_ENABLED` | `false` | registers the mock payment route |
 | `ANTHROPIC_API_KEY` | empty: fill it in | the support assistant's model key; the app does not start without it. A key the provider rejects makes `/api/support/ask` answer 503 |
-| `ANTHROPIC_MODEL` | `claude-sonnet-5-5` | a model this key cannot use makes `/api/support/ask` answer 503 |
+| `ANTHROPIC_MODEL` | `claude-haiku-5-5` | a model this key cannot use makes `/api/support/ask` answer 503 |
 | `LLM_TIMEOUT_MS` | `8000` | one deadline for a whole support answer from the model, across all its tool rounds; after it the rules answer is returned |
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | empty | optional; both set: upsert one admin user at boot; password at least 10 chars |
 | `ROLE` | `all` | `api`, `worker` or `all` |

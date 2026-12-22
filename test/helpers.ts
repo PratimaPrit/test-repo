@@ -136,7 +136,7 @@ export const TEST_SETTINGS: SettingsInput = {
   EVAL_HOOKS_ENABLED: true,
   MOCK_PAYMENTS_ENABLED: true,
   ANTHROPIC_API_KEY: 'test-key',
-  ANTHROPIC_MODEL: 'claude-sonnet-5-5',
+  ANTHROPIC_MODEL: 'claude-haiku-5-5',
   LLM_TIMEOUT_MS: 8000,
   ROLE: 'all',
   OFFER_TTL_MS: 400,

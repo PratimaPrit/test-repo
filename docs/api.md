@@ -407,6 +407,6 @@ Behaviours the brief does not specify, chosen as follows. Each is a one-line cha
 - Only location pings keep a rider online. Eval-created riders start online at a random point near `near` for 60 s.
 - The webhook `amount` is stored, not compared with `total`. The brief says to accept the order after payment succeeds and does not define the amount's unit, so a verified `payment.succeeded` event is the condition.
 - ETA uses straight-line distance × 1.3 at 6.9 m/s plus fixed dwell times; there is no road routing.
-- `claude-sonnet-5-5` is the model in `.env.example`; if the API rejects it, set another in `ANTHROPIC_MODEL`. No code change.
+- `claude-haiku-5-5` is the model in `.env.example`; if the API rejects it, set another in `ANTHROPIC_MODEL`. No code change.
 - Enums are application-only (plain `text` columns, no membership CHECK), typed end to end and validated once at the HTTP boundary; there is no read-side check, so the database will store any string a manual write gives it.
 
