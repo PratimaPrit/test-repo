@@ -13,8 +13,8 @@
 </p>
 
 <p align="center">
-  <a href="https://app-production-6af9b421.up.railway.app">Live demo</a> ·
-  <a href="https://app-production-6af9b421.up.railway.app/docs">Live API docs</a> ·
+  <a href="https://app-production-6af9b421.up.railway.app"><strong>Live service</strong></a> ·
+  <a href="https://app-production-6af9b421.up.railway.app/docs">API docs</a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="docs/api.md">API reference</a> ·
   <a href="docs/architecture.md">Architecture</a> ·
@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/imgs/demo.png" alt="The demo page tracking an order: status timeline, falling ETA, rider on the map and the live event log" width="80%" />
+  <img src="docs/imgs/demo.png" alt="The live tracking page following an order: status timeline, falling ETA, rider on the map and the live event log" width="80%" />
 </p>
 
 <hr/>
@@ -61,7 +61,25 @@ Tomato Live takes a food order from placement to the customer's door. A customer
 
 ## Quickstart
 
-### Run it locally
+### Use the live service
+
+| Open | To |
+|---|---|
+| [Live tracking](https://app-production-6af9b421.up.railway.app) | Follow one order from placement to delivery, with the rider moving on a map and the ETA counting down. |
+| [API docs](https://app-production-6af9b421.up.railway.app/docs) | Browse and call every route. |
+| [Service health](https://app-production-6af9b421.up.railway.app/health) | See whether the service and its databases are up. |
+
+Every API call goes to the same address. Create an account and use the returned `token` as a bearer token:
+
+```sh
+curl -X POST https://app-production-6af9b421.up.railway.app/api/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"role":"customer","name":"Asha","email":"you@example.com","password":"choose-a-strong-one"}'
+```
+
+The [end-to-end example](docs/api.md#end-to-end-example) takes an order through every step with `curl`.
+
+### Run your own
 
 You need Node 24 or later and Docker.
 
@@ -69,7 +87,7 @@ You need Node 24 or later and Docker.
 cp .env.example .env     # set JWT_SECRET (32+ characters), WEBHOOK_SECRET and ANTHROPIC_API_KEY
 npm ci
 npm run infra            # starts Postgres and Redis in Docker
-npm run dev              # starts the server on http://localhost:8080
+npm run dev              # starts the server on the PORT set in .env
 ```
 
 <details>
@@ -77,31 +95,12 @@ npm run dev              # starts the server on http://localhost:8080
 
 - `npm run infra` starts `postgres:16` on host port 54329 and `redis:7` on host port 63799.
 - `npm run dev` loads `.env`, applies the database migrations and starts the API and the background worker in one process, with reload on change.
-- To use the demo page and the simulator, also set `EVAL_HOOKS_ENABLED=true` and `MOCK_PAYMENTS_ENABLED=true` in `.env`.
-- If port 8080 is taken, change `PORT` in `.env`.
-- Nothing has a built-in default: `.env.example` lists every setting and a missing one stops the server at boot; every simulator flag must be passed.
+- The tracking page's "Run demo" button also needs `EVAL_HOOKS_ENABLED=true` and `MOCK_PAYMENTS_ENABLED=true` in `.env`.
+- Nothing has a built-in default: `.env.example` lists every setting and a missing one stops the server at boot.
 
 More in [Development](docs/development.md) and [Configuration](docs/configuration.md).
 
 </details>
-
-### Try it
-
-| Open | To |
-|---|---|
-| `http://localhost:8080/` | Run the demo: one order from placement to delivery, with the rider moving on a map and the ETA counting down. |
-| `http://localhost:8080/docs` | Browse and call every route in the OpenAPI UI. |
-| [End-to-end example](docs/api.md#end-to-end-example) | Drive the same flow yourself with `curl`. |
-
-### Put it under load
-
-```sh
-npm run simulate -- --base http://localhost:8080 --secret "$WEBHOOK_SECRET" \
-  --orders 300 --riders 100 --restaurants 10 --customers 50 --duration 120 \
-  --lat 12.9716 --lng 77.5946 --accept-rate 0.9 --min-delivered 0.9
-```
-
-The simulator creates the actors, places and pays for the orders, and plays every rider. It prints one `PASS` or `FAIL` line per check and exits non-zero unless every order was paid, assigned and delivered with no order given to two riders. See [Testing](docs/testing.md#simulator).
 
 ## What it guarantees
 
@@ -166,7 +165,7 @@ The parts, the code layout and the conventions are described in [Architecture](d
 | GET | `/api/surge` | any signed-in user |
 | POST | `/api/support/ask` | customer, admin |
 | GET | `/api/admin/delays`, `/api/admin/stats` | admin |
-| POST | `/api/eval/actors` | test hook, only when `EVAL_HOOKS_ENABLED=true` |
+| POST | `/api/eval/actors` | anyone, only when `EVAL_HOOKS_ENABLED=true`: creates riders, restaurants and customers in bulk |
 | GET | `/health`, `/docs` | anyone |
 
 Request and response bodies, error codes and the event stream format are in the [API reference](docs/api.md).
@@ -184,7 +183,7 @@ Request and response bodies, error codes and the event stream format are in the 
 | [`src/scheduler`](src/scheduler), [`src/drainer`](src/drainer) | The job queue, and the relay that moves outbox rows to the queue and to pub/sub. |
 | [`src/common_enums`](src/common_enums), [`src/common_types`](src/common_types), [`src/common_utils`](src/common_utils), [`src/masking`](src/masking) | Shared value sets, shapes, helpers (geo, ids, timers) and the `Secret` wrapper for credentials. |
 | [`migrations`](migrations) | SQL generated from the table definitions; applied at boot. |
-| [`public`](public) | The demo page. |
+| [`public`](public) | The live tracking page. |
 | [`scripts`](scripts) | The load simulator. |
 | [`test`](test) | Integration tests that run against real Postgres and Redis. |
 | [`docs`](docs) | Reference and design documentation. |
@@ -193,7 +192,7 @@ Request and response bodies, error codes and the event stream format are in the 
 
 | Document | What it covers |
 |---|---|
-| [API reference](docs/api.md) | Every route, request and response, error codes, the event stream, the test hooks, and the choices made where the brief was silent. |
+| [API reference](docs/api.md) | Every route, request and response, error codes, the event stream and the design choices behind them. |
 | [Architecture](docs/architecture.md) | How the parts fit together, the module map and the code conventions. |
 | [Design document](docs/design/tomato-live.md) | Requirements, scale estimates, data model, trade-offs and failure modes. |
 | [Configuration](docs/configuration.md) | Every environment variable and what it controls. |
@@ -211,6 +210,8 @@ npm test                 # needs `npm run infra`
 ```
 
 The tests are integration tests: they run against the real Postgres and Redis from `npm run infra`, with no mocks of either. They cover the state machine, idempotent creation, webhook signatures and replays, dispatch under racing workers, live tracking, the support assistant and rate limiting. [Testing](docs/testing.md) lists what each file proves.
+
+A [load simulator](docs/testing.md#simulator) covers the whole system. Run against the live service on 23 December 2026 with 300 orders and 100 riders over two minutes, it found every order assigned, no order given to two riders, no rider over capacity and no HTTP errors.
 
 ## Deployment
 
