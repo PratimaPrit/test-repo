@@ -204,7 +204,7 @@ Patterns in use, and where:
 `src/` has one folder per layer (`common_enums`, `common_types`,
 `common_utils`, `api_models`, `domain_models`, `drizzle_models`,
 `storage_impl`, `redis_interface`, `scheduler`, `drainer`, `router`); the
-[architecture page](../architecture.md) has the full map. Each boundary exists for a reason:
+[architecture page](../../ARCHITECTURE.md) has the full map. Each boundary exists for a reason:
 
 | Boundary | Why |
 |---|---|
