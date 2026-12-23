@@ -13,6 +13,8 @@
 </p>
 
 <p align="center">
+  <a href="https://app-production-6af9b421.up.railway.app">Live demo</a> ·
+  <a href="https://app-production-6af9b421.up.railway.app/docs">Live API docs</a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="docs/api.md">API reference</a> ·
   <a href="docs/architecture.md">Architecture</a> ·
@@ -212,4 +214,4 @@ The tests are integration tests: they run against the real Postgres and Redis fr
 
 ## Deployment
 
-Not deployed yet. The repository ships a `Dockerfile` (multi-stage, runs as a non-root user) and a `railway.json`; the steps and the variables to set are in [Deployment](docs/deployment.md).
+Live at **https://app-production-6af9b421.up.railway.app** ([API docs](https://app-production-6af9b421.up.railway.app/docs)), on Railway with its own Postgres and Redis. The `Dockerfile` is multi-stage and runs as a non-root user; the steps and the variables to set are in [Deployment](docs/deployment.md).
