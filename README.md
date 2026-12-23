@@ -41,6 +41,7 @@
 - [Repository structure](#repository-structure)
 - [Documentation](#documentation)
 - [Testing](#testing)
+- [AI usage log](#ai-usage-log)
 - [Deployment](#deployment)
 
 </details>
@@ -241,6 +242,35 @@ npm test                 # needs `npm run infra`
 The tests are integration tests: they run against the real Postgres and Redis from `npm run infra`, with no mocks of either. They cover the state machine, idempotent creation, webhook signatures and replays, dispatch under racing workers, live tracking, the support assistant and rate limiting. [Testing](docs/testing.md) lists what each file proves.
 
 A [load simulator](docs/testing.md#simulator) covers the whole system. Run against the live service on 23 December 2026 with 300 orders and 100 riders over two minutes, it found every order assigned, no order given to two riders, no rider over capacity and no HTTP errors.
+
+## AI usage log
+
+I designed the approach and used Claude as my coding agent to build it. Claude wrote most of the code, tests and docs. I chose the architecture, approved the plan, reviewed the work and sent back what wasn't right.
+
+### Design choices I made
+
+My main rule was to **catch mistakes as early as possible: at compile time first, at startup next, and at runtime only when there is no other way.**
+
+- **Everything has its own layer.** API models, domain models and database models are separate, and so are routes, business rules, storage, Redis and authentication. A table change never leaks into the API.
+- **Mistakes fail at compile time.** Passing a rider id where an order id is expected, adding an order status without handling it, forgetting a required column, or calling business logic with the wrong role does not build.
+- **Bad settings fail at startup.** There are no hidden defaults: a missing setting stops the server instead of letting it guess.
+- **The database guards what the compiler can't.** Postgres constraints prevent double assignment when two riders accept at the same moment. I compared this with Redis locks and kept Postgres, because the rule holds even if the code has a bug.
+- **The AI never writes to the customer.** It only picks which data to look up. The server writes the answer, so it can't invent a status.
+
+### What I sent back to be fixed
+
+- Live tracking stayed out of date after a missed notification.
+- The load test could pass even when dispatch was broken.
+- Support turned away questions like "Mera khana kahan hai?"
+- Support answers were too slow, so we moved to a faster model.
+
+### How I know it works
+
+- **Under load:** on the live server, 100 riders competed for 300 orders in two minutes. Every order got exactly one rider, no rider went over capacity, and no request failed.
+- **Under races:** tests fire the risky moments at the same time: two orders for a rider's last free slot, an accept as the offer expires, an accept as the order is cancelled. Each ends in a single, consistent result.
+- **Under failure:** tests cover repeated payments, missed notifications, riders who go silent and the AI being down.
+
+96 automated tests run on every push, against a real Postgres and Redis rather than mocks.
 
 ## Deployment
 
