@@ -2,7 +2,7 @@
 
 Deployment URL: _not deployed yet_
 
-Nothing is deployed and the repository is local only. `Dockerfile` is a
+Nothing is deployed yet. `Dockerfile` is a
 multi-stage `node:24-slim` image that runs as user `node` with
 `CMD ["node","dist/server.js"]`; `railway.json` selects the Dockerfile builder
 and uses `/health` as the health check. `.github/workflows/ci.yml` runs
