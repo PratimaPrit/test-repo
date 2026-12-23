@@ -17,7 +17,7 @@
   <a href="https://app-production-6af9b421.up.railway.app/docs">API docs</a> ·
   <a href="#quickstart">Quickstart</a> ·
   <a href="docs/api.md">API reference</a> ·
-  <a href="docs/architecture.md">Architecture</a> ·
+  <a href="ARCHITECTURE.md">Architecture</a> ·
   <a href="docs/design/tomato-live.md">Design document</a> ·
   <a href="docs/testing.md">Testing</a>
 </p>
@@ -32,7 +32,9 @@
 <summary><strong>Table of contents</strong></summary>
 
 - [What Tomato Live does](#what-tomato-live-does)
+- [Feature status](#feature-status)
 - [Quickstart](#quickstart)
+- [Test logins](#test-logins)
 - [What it guarantees](#what-it-guarantees)
 - [Architecture overview](#architecture-overview)
 - [API at a glance](#api-at-a-glance)
@@ -58,6 +60,21 @@ Tomato Live takes a food order from placement to the customer's door. A customer
 | **AI support** | "Where is my order?" and "Why is it late?" answered from real order data through tool calls; delay reasons classified for operations. | [Support](docs/api.md#support) |
 | **Batching and surge** | A rider can carry two orders going the same way; when demand outruns riders, search widens and batching is preferred. | [Surge](docs/api.md#surge) |
 | **Rate limiting** | Per-user and per-address request budgets backed by Redis. | [Rate limiting](docs/api.md#rate-limiting) |
+
+## Feature status
+
+| Feature | Status |
+|---|---|
+| Accounts, roles and permissions | Done |
+| Order lifecycle and safe retries with `Idempotency-Key` | Done |
+| Rider locations and offline detection | Done |
+| Dispatch with offer expiry and reassignment | Done |
+| Live tracking and ETA | Done; the ETA uses straight-line distance and a fixed speed, not road routing |
+| Signed payment webhook | Done; the paid amount is stored, not compared with the order total |
+| AI support and delay reasons | Done; answers are in English, questions can be in any language |
+| Dispatch race tests and load simulator | Done |
+| Bonus: rate limiting and two-order batching | Done |
+| Bonus: surge-aware dispatch | Done; no automated test of its effect yet |
 
 ## Quickstart
 
@@ -101,6 +118,18 @@ npm run dev              # starts the server on the PORT set in .env
 More in [Development](docs/development.md) and [Configuration](docs/configuration.md).
 
 </details>
+
+## Test logins
+
+These accounts exist on the live service. Sign in with `POST /api/auth/login`; the password for all three is `tomato-demo-2026`.
+
+| Role | Email |
+|---|---|
+| Customer | `customer@tomato.demo` |
+| Restaurant | `restaurant@tomato.demo` |
+| Rider | `rider@tomato.demo` |
+
+They are public on purpose and hold no real data. The admin account is not published, because an admin can change any order.
 
 ## What it guarantees
 
@@ -146,7 +175,7 @@ flowchart LR
 - **Redis** holds rider positions, carries notifications to open tracking streams, and backs the job queue and the rate limiter.
 - **One codebase, two roles.** `ROLE=api` serves HTTP, `ROLE=worker` runs dispatch and the sweepers, and `ROLE=all` runs both in one process.
 
-The parts, the code layout and the conventions are described in [Architecture](docs/architecture.md). The reasoning, scale estimates, trade-offs and failure modes are in the [design document](docs/design/tomato-live.md).
+The parts, the code layout and the conventions are described in [Architecture](ARCHITECTURE.md), with the data model and trade-offs. The full reasoning, scale estimates and failure modes are in the [design document](docs/design/tomato-live.md).
 
 ## API at a glance
 
@@ -193,7 +222,7 @@ Request and response bodies, error codes and the event stream format are in the 
 | Document | What it covers |
 |---|---|
 | [API reference](docs/api.md) | Every route, request and response, error codes, the event stream and the design choices behind them. |
-| [Architecture](docs/architecture.md) | How the parts fit together, the module map and the code conventions. |
+| [Architecture](ARCHITECTURE.md) | How the parts fit together, the data model, the trade-offs, the module map and the code conventions. |
 | [Design document](docs/design/tomato-live.md) | Requirements, scale estimates, data model, trade-offs and failure modes. |
 | [Configuration](docs/configuration.md) | Every environment variable and what it controls. |
 | [Development](docs/development.md) | Local setup, npm scripts and schema changes. |
